@@ -213,7 +213,7 @@ function ScreenRouter() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50"
+          className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] lg:bottom-6 left-1/2 -translate-x-1/2 z-50"
         >
           <div className="flex items-center gap-3 rounded-full bg-[#202124] dark:bg-[var(--bg-card)] border border-transparent dark:border-[var(--divider)] px-4 py-2 text-xs font-medium text-white dark:text-[var(--text-primary)] whitespace-nowrap">
             <button

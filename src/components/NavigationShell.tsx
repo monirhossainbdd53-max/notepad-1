@@ -15,6 +15,7 @@ import { APP_CONFIG } from '../config/appConfig';
 import { useNotes } from '../context/NotesContext';
 import { CV_GENERATION_FOLDER_ID } from '../data/initialData';
 import { ScreenName } from '../types/notes';
+import { FloatingBottomNav } from './FloatingBottomNav';
 
 interface NavigationShellProps {
   children: React.ReactNode;
@@ -80,16 +81,6 @@ export function NavigationShell({
     { id: 'trash', label: 'Trash', icon: Trash2, count: trashedNotes.length },
   ];
 
-  const mobileTabs: {
-    id: ScreenName;
-    label: string;
-    icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
-  }[] = [
-    { id: 'home', label: 'Notes', icon: FileText },
-    { id: 'favorites', label: 'Favorites', icon: Star },
-    { id: 'settings', label: 'Settings', icon: Settings },
-  ];
-
   const isTabActive = (tabId: ScreenName) => {
     if (tabId === 'home') {
       return (
@@ -111,6 +102,14 @@ export function NavigationShell({
     }
     return screen === tabId;
   };
+
+  const activeBottomTab: ScreenName | null = isTabActive('home')
+    ? 'home'
+    : isTabActive('favorites')
+      ? 'favorites'
+      : isTabActive('settings')
+        ? 'settings'
+        : null;
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex">
@@ -235,7 +234,7 @@ export function NavigationShell({
       <main className="flex-1 lg:pl-64 min-w-0">
         <div
           className={`mx-auto w-full max-w-4xl ${
-            noPaddingBottom ? 'pb-0' : showMobileTabs ? 'pb-24 lg:pb-12' : 'pb-8'
+            noPaddingBottom ? 'pb-0' : showMobileTabs ? 'pb-28 lg:pb-12' : 'pb-8'
           }`}
         >
           {children}
@@ -250,7 +249,9 @@ export function NavigationShell({
           aria-label={onFabClick ? (fabOpen ? 'Close create menu' : 'Open create menu') : isCvTarget ? 'Create CV' : 'Create new note'}
           aria-expanded={onFabClick ? fabOpen : undefined}
           className={`fixed right-5 z-30 flex h-13 w-13 items-center justify-center rounded-full bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] text-[var(--bg-card)] dark:text-[#171717] transition-transform active:scale-95 cursor-pointer lg:hidden ${
-            showMobileTabs ? 'bottom-20' : 'bottom-6'
+            showMobileTabs
+              ? 'bottom-[calc(5.5rem+env(safe-area-inset-bottom))]'
+              : 'bottom-[calc(1.5rem+env(safe-area-inset-bottom))]'
           }`}
         >
           <Plus
@@ -260,41 +261,12 @@ export function NavigationShell({
         </button>
       )}
 
-      {/* Mobile Bottom Tab Navigation */}
+      {/* Mobile Floating Pill Bottom Navigation */}
       {showMobileTabs && (
-        <nav
-          aria-label="Bottom navigation"
-          className="fixed bottom-0 left-0 right-0 z-30 border-t border-[var(--divider)] bg-[var(--bg-card)]/95 backdrop-blur-md lg:hidden"
-        >
-          <div className="mx-auto grid max-w-lg grid-cols-3 h-16 items-center">
-            {mobileTabs.map((tab) => {
-              const Icon = tab.icon;
-              const active = isTabActive(tab.id);
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => navigate(tab.id)}
-                  className="flex min-h-[44px] flex-col items-center justify-center gap-1 cursor-pointer"
-                >
-                  <Icon
-                    className={`h-5 w-5 transition-colors ${
-                      active ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'
-                    }`}
-                    strokeWidth={active ? 2.2 : 1.75}
-                  />
-                  <span
-                    className={`text-[11px] font-medium whitespace-nowrap ${
-                      active ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {tab.label}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </nav>
+        <FloatingBottomNav
+          activeTabId={activeBottomTab}
+          onSelect={(tabId) => navigate(tabId)}
+        />
       )}
     </div>
   );

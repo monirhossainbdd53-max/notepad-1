@@ -541,7 +541,7 @@ export function NotesHomeScreen() {
           <div
             role="menu"
             aria-label="Create options"
-            className="fixed right-5 bottom-36 lg:right-auto lg:bottom-auto lg:left-6 lg:top-28 z-[35] w-52 rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-1.5 shadow-lg"
+            className="fixed right-5 bottom-[calc(9.5rem+env(safe-area-inset-bottom))] lg:right-auto lg:bottom-auto lg:left-6 lg:top-28 z-[35] w-52 rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-1.5 shadow-lg"
           >
             <button
               type="button"
