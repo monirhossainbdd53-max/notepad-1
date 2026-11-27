@@ -1,0 +1,8 @@
+{
+  "appId": "com.shariful.smartnote",
+  "appName": "Smart Note Pro",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Smart Note Pro",
+  "description": "A clean, distraction-free notes and folder workspace.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

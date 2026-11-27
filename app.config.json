@@ -1,0 +1,21 @@
+{
+  "appName": "Smart Note Pro",
+  "appTagline": "Write smarter every day",
+  "appDescription": "A clean, distraction-free notes and folder workspace.",
+  "premiumName": "Smart Note Pro",
+  "supportSenderName": "Smart Note Support",
+  "adminEmail": "monirhossainbdd53@gmail.com",
+  "officialSpaceUrl": "https://note1-b5c13.firebaseapp.com",
+  "backupFileName": "smartnote-backup.json",
+  "androidPackageId": "com.shariful.smartnote",
+  "apkOutputName": "Smart Note.apk",
+  "keystoreAlias": "smartnote_release",
+  "keystoreDname": "CN=SHARIFUL, OU=Mobile, O=Buyer Company, L=Dhaka, S=Dhaka, C=BD",
+  "fcmUpdateTopic": "app_updates",
+  "pricing": {
+    "monthlyBdt": "590.00",
+    "monthlyUsdt": "4.99",
+    "yearlyBdt": "4790.00",
+    "yearlyUsdt": "39.99"
+  }
+}
