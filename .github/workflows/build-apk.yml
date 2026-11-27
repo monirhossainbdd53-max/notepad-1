@@ -193,20 +193,50 @@ jobs:
           cat <<EOF > "android/app/src/main/java/${APP_PKG_PATH}/MainActivity.java"
           package ${APP_ID};
 
+          import android.content.Context;
           import android.content.Intent;
           import android.os.Bundle;
           import android.util.Log;
           import com.getcapacitor.BridgeActivity;
+          import com.getcapacitor.JSObject;
           import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
           import com.getcapacitor.PluginHandle;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
           import ee.forgr.capacitor.social.login.GoogleProvider;
           import ee.forgr.capacitor.social.login.ModifiedMainActivityForSocialLoginPlugin;
           import ee.forgr.capacitor.social.login.SocialLoginPlugin;
 
           public class MainActivity extends BridgeActivity implements ModifiedMainActivityForSocialLoginPlugin {
 
+              @CapacitorPlugin(name = "AppPushBridge")
+              public static class AppPushBridgePlugin extends Plugin {
+                  public AppPushBridgePlugin() {}
+
+                  @PluginMethod
+                  public void isFcmReady(PluginCall call) {
+                      boolean ready = false;
+                      try {
+                          Class<?> firebaseAppClass = Class.forName("com.google.firebase.FirebaseApp");
+                          Object apps = firebaseAppClass.getMethod("getApps", Context.class).invoke(null, getContext());
+                          if (apps instanceof java.util.List && !((java.util.List<?>) apps).isEmpty()) {
+                              Class<?> fcmClass = Class.forName("com.google.firebase.messaging.FirebaseMessaging");
+                              fcmClass.getMethod("getInstance").invoke(null);
+                              ready = true;
+                          }
+                      } catch (Throwable ignored) {
+                          ready = false;
+                      }
+                      JSObject ret = new JSObject();
+                      ret.put("ready", ready);
+                      call.resolve(ret);
+                  }
+              }
+
               @Override
               public void onCreate(Bundle savedInstanceState) {
+                  registerPlugin(AppPushBridgePlugin.class);
                   super.onCreate(savedInstanceState);
                   subscribeToAppUpdateTopic("${FCM_TOPIC}");
               }
@@ -214,7 +244,7 @@ jobs:
               private void subscribeToAppUpdateTopic(String topic) {
                   try {
                       Class<?> firebaseAppClass = Class.forName("com.google.firebase.FirebaseApp");
-                      Object apps = firebaseAppClass.getMethod("getApps", android.content.Context.class).invoke(null, this);
+                      Object apps = firebaseAppClass.getMethod("getApps", Context.class).invoke(null, this);
                       if (apps instanceof java.util.List && !((java.util.List<?>) apps).isEmpty()) {
                           Class<?> fcmClass = Class.forName("com.google.firebase.messaging.FirebaseMessaging");
                           Object fcmInstance = fcmClass.getMethod("getInstance").invoke(null);

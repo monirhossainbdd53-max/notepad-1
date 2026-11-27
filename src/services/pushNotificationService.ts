@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   ActionPerformed,
   PushNotifications,
@@ -8,6 +8,12 @@ import { APP_CONFIG } from '../config/appConfig';
 
 const UPDATE_CHANNEL_ID = 'notes_app_updates';
 
+interface AppPushBridgePlugin {
+  isFcmReady(): Promise<{ ready: boolean }>;
+}
+
+const AppPushBridge = registerPlugin<AppPushBridgePlugin>('AppPushBridge');
+
 export interface PushUpdateCallbacks {
   onUpdatePush: (data: Record<string, string>) => void;
 }
@@ -15,6 +21,18 @@ export interface PushUpdateCallbacks {
 function isAndroidNative(): boolean {
   try {
     return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+  } catch {
+    return false;
+  }
+}
+
+async function isFirebaseMessagingAvailable(): Promise<boolean> {
+  if (!isAndroidNative() || !Capacitor.isPluginAvailable('AppPushBridge')) {
+    return false;
+  }
+  try {
+    const res = await AppPushBridge.isFcmReady();
+    return Boolean(res?.ready);
   } catch {
     return false;
   }
@@ -37,6 +55,11 @@ export async function initPushUpdateNotifications({
   onUpdatePush,
 }: PushUpdateCallbacks): Promise<() => void> {
   if (!isAndroidNative()) {
+    return () => {};
+  }
+
+  const fcmReady = await isFirebaseMessagingAvailable();
+  if (!fcmReady) {
     return () => {};
   }
 
