@@ -363,10 +363,27 @@ jobs:
           KEYSTORE_FILE="/tmp/app-release.keystore"
           if [ -n "$KEYSTORE_B64" ]; then
             echo "Using permanent keystore from GitHub Secrets."
-            echo "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_FILE"
-            ALIAS="${KEY_ALIAS:-$DEFAULT_ALIAS}"
-            SPASS="${KEYSTORE_PASS:-NotesRelease2026}"
-            KPASS="${KEY_PASS:-$SPASS}"
+            printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_FILE"
+            RAW_ALIAS="${KEY_ALIAS:-$DEFAULT_ALIAS}"
+            RAW_SPASS="${KEYSTORE_PASS:-NotesRelease2026}"
+            RAW_KPASS="${KEY_PASS:-$RAW_SPASS}"
+            ALIAS=$(printf '%s' "$RAW_ALIAS" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+            SPASS=$(printf '%s' "$RAW_SPASS" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+            KPASS=$(printf '%s' "$RAW_KPASS" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+
+            if ! keytool -list -keystore "$KEYSTORE_FILE" -storepass "$SPASS" >/tmp/ks-check.log 2>&1; then
+              echo "::error::Failed to open keystore. Check ANDROID_KEYSTORE_BASE64 and ANDROID_KEYSTORE_PASSWORD secrets."
+              cat /tmp/ks-check.log
+              rm -f /tmp/ks-check.log "$KEYSTORE_FILE"
+              exit 1
+            fi
+            if ! keytool -list -keystore "$KEYSTORE_FILE" -alias "$ALIAS" -storepass "$SPASS" >/dev/null 2>&1; then
+              echo "::error::Key alias '$ALIAS' was not found in the keystore. Check your ANDROID_KEY_ALIAS secret."
+              cat /tmp/ks-check.log
+              rm -f /tmp/ks-check.log "$KEYSTORE_FILE"
+              exit 1
+            fi
+            rm -f /tmp/ks-check.log
           else
             echo "::warning::ANDROID_KEYSTORE_BASE64 secret is not set. Using a temporary keystore; add permanent keystore secrets to support in-place APK updates and fixed SHA-1."
             ALIAS="$DEFAULT_ALIAS"
