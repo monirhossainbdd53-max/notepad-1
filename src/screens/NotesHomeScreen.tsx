@@ -7,12 +7,13 @@ import {
   FolderPlus,
   Layers,
   Megaphone,
-  MoreHorizontal,
+  Menu,
   Pin,
   Plus,
   Search,
   SquarePen,
   Trash2,
+  User,
   X,
 } from 'lucide-react';
 import { useBulkSelection } from '../components/BulkActionBar';
@@ -39,9 +40,11 @@ export function NotesHomeScreen() {
     bulkDeleteNotes,
     canViewSubscriptionPage,
     appControlsConfig,
+    account,
   } = useNotes();
   const [selectedFilter, setSelectedFilter] = useState<string>('all');
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [avatarError, setAvatarError] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [folderActionTargetId, setFolderActionTargetId] = useState<string | null>(null);
@@ -52,11 +55,22 @@ export function NotesHomeScreen() {
       return '';
     }
   });
-  const menuRef = useRef<HTMLDivElement>(null);
   const folderActionBarRef = useRef<HTMLDivElement>(null);
   const folderLongPressTimerRef = useRef<number | null>(null);
   const folderLongPressTriggeredRef = useRef(false);
   const folderPressStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const isGuest = account.isGuest !== false;
+  const initials = (account.name || '')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('');
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [account.photoUrl]);
 
   const announcement = appControlsConfig.announcement;
   const hasBannerText = Boolean(announcement.title || announcement.message);
@@ -75,15 +89,18 @@ export function NotesHomeScreen() {
     }
   };
 
+  useBackHandler(drawerOpen, () => setDrawerOpen(false));
+
   useEffect(() => {
-    const onOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
+    if (!drawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setDrawerOpen(false);
       }
     };
-    if (menuOpen) document.addEventListener('mousedown', onOutside);
-    return () => document.removeEventListener('mousedown', onOutside);
-  }, [menuOpen]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [drawerOpen]);
 
   const filterTabs = useMemo(() => {
     const preferredOrder = ['Personal', 'Work', 'Ideas'];
@@ -201,11 +218,35 @@ export function NotesHomeScreen() {
     >
       <header className="sticky top-0 z-20 bg-[var(--bg-canvas)]/95 backdrop-blur-md px-5 sm:px-8 pt-5 pb-3">
         <div className="flex items-center justify-between gap-4">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-            Notes
-          </h1>
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Open menu drawer"
+              aria-expanded={drawerOpen}
+              className="lg:hidden -ml-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer shrink-0"
+            >
+              <Menu className="h-5 w-5" strokeWidth={1.95} />
+            </button>
 
-          <div className="flex items-center gap-1">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] truncate">
+              Notes
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {filteredNotes.length > 0 && !bulk.selectionMode && (
+              <button
+                type="button"
+                onClick={() => bulk.enterSelectionMode()}
+                aria-label="Select notes"
+                className="hidden lg:inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-3 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <CheckSquare className="h-4 w-4 text-[var(--accent-primary)]" strokeWidth={1.85} />
+                <span>Select</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => navigate('search')}
@@ -215,79 +256,36 @@ export function NotesHomeScreen() {
               <Search className="h-5 w-5" strokeWidth={1.85} />
             </button>
 
-            <div className="relative" ref={menuRef}>
-              <button
-                type="button"
-                onClick={() => setMenuOpen((v) => !v)}
-                aria-label="More options"
-                aria-expanded={menuOpen}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
-              >
-                <MoreHorizontal className="h-5 w-5" strokeWidth={1.85} />
-              </button>
-
-              {menuOpen && (
-                <div className="absolute right-0 mt-1.5 w-52 rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] py-1.5 z-40">
-                  {filteredNotes.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        bulk.enterSelectionMode();
-                      }}
-                      className="flex w-full min-h-[42px] items-center gap-2.5 px-4 text-sm text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-                    >
-                      <CheckSquare className="h-4 w-4 text-[var(--accent-primary)]" strokeWidth={1.8} />
-                      Select Notes
-                    </button>
+            <button
+              type="button"
+              onClick={() => navigate('account')}
+              aria-label={isGuest ? 'Profile and account' : `${account.name} account`}
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+            >
+              {!isGuest && account.photoUrl && !avatarError ? (
+                <img
+                  src={account.photoUrl}
+                  alt={account.name}
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarError(true)}
+                  className="h-8 w-8 rounded-full object-cover border border-[var(--card-border)]"
+                />
+              ) : (
+                <span
+                  className={`flex h-8 w-8 items-center justify-center rounded-full border border-[var(--card-border)] ${
+                    !isGuest && initials
+                      ? 'bg-[var(--accent-soft)] text-xs font-bold text-[var(--accent-primary)]'
+                      : 'bg-[var(--bg-card)] text-[var(--text-primary)]'
+                  }`}
+                >
+                  {!isGuest && initials ? (
+                    initials
+                  ) : (
+                    <User className="h-[18px] w-[18px]" strokeWidth={1.85} />
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      navigate('all-notes');
-                    }}
-                    className="flex w-full min-h-[42px] items-center gap-2.5 px-4 text-sm text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-                  >
-                    <Layers className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.8} />
-                    All Notes
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      navigate('pinned-notes');
-                    }}
-                    className="flex w-full min-h-[42px] items-center gap-2.5 px-4 text-sm text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-                  >
-                    <Pin className="h-4 w-4 text-[var(--accent-primary)]" strokeWidth={1.8} />
-                    Pinned Notes
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      navigate('archive');
-                    }}
-                    className="flex w-full min-h-[42px] items-center gap-2.5 px-4 text-sm text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-                  >
-                    <Archive className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.8} />
-                    Archived Notes
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      navigate('trash');
-                    }}
-                    className="flex w-full min-h-[42px] items-center gap-2.5 px-4 text-sm text-[#E45B5B] hover:bg-[var(--bg-subtle)] cursor-pointer"
-                  >
-                    <Trash2 className="h-4 w-4" strokeWidth={1.8} />
-                    Trash
-                  </button>
-                </div>
+                </span>
               )}
-            </div>
+            </button>
           </div>
         </div>
 
@@ -581,6 +579,111 @@ export function NotesHomeScreen() {
           </div>
         </>
       )}
+
+      {/* Mobile & Tablet Left Slide-Out Menu Drawer */}
+      <div
+        aria-hidden={!drawerOpen}
+        onClick={() => setDrawerOpen(false)}
+        className={`fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] transition-opacity duration-200 lg:hidden ${
+          drawerOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
+      />
+
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-label="Notes menu drawer"
+        aria-hidden={!drawerOpen}
+        className={`fixed inset-y-0 left-0 z-50 w-[272px] max-w-[82vw] bg-[var(--bg-card)] border-r border-[var(--card-border)] flex flex-col pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] lg:hidden ${
+          drawerOpen ? 'translate-x-0' : '-translate-x-full pointer-events-none'
+        }`}
+      >
+        <div className="flex items-center justify-between px-4 pb-3 border-b border-[var(--divider)]">
+          <span className="text-base font-bold tracking-tight text-[var(--text-primary)]">
+            Menu
+          </span>
+          <button
+            type="button"
+            tabIndex={drawerOpen ? 0 : -1}
+            onClick={() => setDrawerOpen(false)}
+            aria-label="Close menu drawer"
+            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+          >
+            <X className="h-5 w-5" strokeWidth={1.9} />
+          </button>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1" aria-label="Drawer navigation">
+          {filteredNotes.length > 0 && (
+            <button
+              type="button"
+              tabIndex={drawerOpen ? 0 : -1}
+              onClick={() => {
+                setDrawerOpen(false);
+                bulk.enterSelectionMode();
+              }}
+              className="flex w-full min-h-[48px] items-center gap-3 rounded-xl px-3.5 text-[15px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap"
+            >
+              <CheckSquare className="h-4.5 w-4.5 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
+              <span>Select Notes</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            tabIndex={drawerOpen ? 0 : -1}
+            onClick={() => {
+              setDrawerOpen(false);
+              navigate('all-notes');
+            }}
+            className="flex w-full min-h-[48px] items-center gap-3 rounded-xl px-3.5 text-[15px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap"
+          >
+            <Layers className="h-4.5 w-4.5 text-[var(--text-secondary)] shrink-0" strokeWidth={1.85} />
+            <span>All Notes</span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={drawerOpen ? 0 : -1}
+            onClick={() => {
+              setDrawerOpen(false);
+              navigate('pinned-notes');
+            }}
+            className="flex w-full min-h-[48px] items-center gap-3 rounded-xl px-3.5 text-[15px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap"
+          >
+            <Pin className="h-4.5 w-4.5 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
+            <span>Pinned Notes</span>
+          </button>
+
+          <button
+            type="button"
+            tabIndex={drawerOpen ? 0 : -1}
+            onClick={() => {
+              setDrawerOpen(false);
+              navigate('archive');
+            }}
+            className="flex w-full min-h-[48px] items-center gap-3 rounded-xl px-3.5 text-[15px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap"
+          >
+            <Archive className="h-4.5 w-4.5 text-[var(--text-secondary)] shrink-0" strokeWidth={1.85} />
+            <span>Archived Notes</span>
+          </button>
+
+          <div className="my-2 border-t border-[var(--divider)]" />
+
+          <button
+            type="button"
+            tabIndex={drawerOpen ? 0 : -1}
+            onClick={() => {
+              setDrawerOpen(false);
+              navigate('trash');
+            }}
+            className="flex w-full min-h-[48px] items-center gap-3 rounded-xl px-3.5 text-[15px] font-medium text-[#E45B5B] hover:bg-[var(--bg-subtle)] active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap"
+          >
+            <Trash2 className="h-4.5 w-4.5 shrink-0" strokeWidth={1.85} />
+            <span>Trash</span>
+          </button>
+        </nav>
+      </aside>
 
       <FolderNameDialog
         open={newFolderOpen}

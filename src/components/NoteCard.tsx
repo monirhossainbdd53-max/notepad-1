@@ -35,7 +35,7 @@ export function NoteCard({
   previewLines = 2,
   highlightedBorder = false,
 }: NoteCardProps) {
-  const { archiveNote, deleteNote, noteLockMethod, biometryLabel } = useNotes();
+  const { archiveNote, deleteNote } = useNotes();
   const [imgError, setImgError] = useState(false);
 
   const canSwipe = !selectionMode && (swipeable ?? (!onRestore && !onPermanentDelete));
@@ -209,13 +209,9 @@ export function NoteCard({
 
   const titleText = note.title.trim() || 'Untitled Note';
   const isLocked = Boolean(note.isLocked);
-  const preview = isLocked
-    ? noteLockMethod === 'fingerprint'
-      ? `Locked note · Use ${biometryLabel.toLowerCase()} to view`
-      : 'Locked note · Enter PIN to view'
-    : getNotePreview(note.content, 125);
+  const preview = isLocked ? '' : getNotePreview(note.content, 125);
   const dateText = formatNoteDate(note.updatedAt);
-  const allImages = !isLocked ? extractNoteImages(note.content, note.images) : [];
+  const allImages = extractNoteImages(note.content, note.images);
   const firstImage = allImages[0] || null;
 
   const threshold = getThreshold();
@@ -289,100 +285,191 @@ export function NoteCard({
         <button
           type="button"
           onClick={handleCardClick}
-          className="w-full text-left p-3 sm:p-3.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-2xl flex items-start justify-between gap-3"
+          aria-label={isLocked ? `${titleText}, locked note` : undefined}
+          className="relative overflow-hidden w-full text-left p-3 sm:p-3.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-2xl flex items-start justify-between gap-3"
         >
-          {selectionMode && (
-            <span
-              aria-hidden="true"
-              className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                selected
-                  ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white dark:text-[#171717]'
-                  : 'border-[var(--text-secondary)]/50 bg-[var(--bg-canvas)]'
-              }`}
-            >
-              {selected && <Check className="h-3 w-3" strokeWidth={2.75} />}
-            </span>
-          )}
+          {isLocked ? (
+            <>
+              {/* Realistic blurred note layer behind translucent frosted glass */}
+              <div
+                aria-hidden="true"
+                className="flex w-full items-start justify-between gap-3 blur-[4px] opacity-80 select-none pointer-events-none"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-[15px] sm:text-base font-bold text-[var(--text-primary)] leading-snug line-clamp-1">
+                      Private Protected Note Content
+                    </p>
+                    <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+                      {note.isPinned && (
+                        <Pin
+                          className="h-3.5 w-3.5 text-[var(--accent-primary)] fill-[var(--accent-primary)]"
+                          strokeWidth={2}
+                        />
+                      )}
+                      {note.isFavorite && (
+                        <Star
+                          className="h-3.5 w-3.5 text-[var(--accent-primary)] fill-[var(--accent-primary)]"
+                          strokeWidth={2}
+                        />
+                      )}
+                    </div>
+                  </div>
 
-          <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-2">
-              <h3 className="text-[15px] sm:text-base font-semibold text-[var(--text-primary)] leading-snug line-clamp-1">
-                {titleText}
-              </h3>
-              {(isLocked || note.isPinned || note.isFavorite) && (
-                <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
-                  {isLocked && (
-                    <Lock
-                      className="h-3.5 w-3.5 text-[var(--text-secondary)]"
-                      strokeWidth={2}
-                      aria-label="Locked"
-                    />
+                  <p
+                    className={`mt-1 text-[13.5px] sm:text-sm text-[var(--text-primary)]/70 leading-snug ${
+                      previewLines === 1 ? 'line-clamp-1' : 'line-clamp-2'
+                    }`}
+                  >
+                    Personal notes, reminders, and saved details are hidden safely beneath the frosted lock screen.
+                  </p>
+
+                  <div className="mt-2 flex items-center gap-1.5 text-xs text-[var(--text-secondary)] tabular-nums">
+                    <span>{dateText}</span>
+                    {showFolderName && folder && (
+                      <>
+                        <span>·</span>
+                        <span className="truncate max-w-[120px]">{folder.name}</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {firstImage && (
+                  <div className="h-14 w-14 shrink-0 rounded-xl overflow-hidden bg-[var(--bg-subtle)] border border-[var(--card-border)]">
+                    {!imgError && (
+                      <img
+                        src={firstImage}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        onError={() => setImgError(true)}
+                        className="h-full w-full object-cover"
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Translucent frosted glass overlay with centered title + lock icon */}
+              <div
+                className={`absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-white/30 dark:bg-black/30 backdrop-blur-[6px] bg-gradient-to-br from-white/40 via-white/10 to-black/[0.06] dark:from-white/[0.08] dark:via-transparent dark:to-black/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ${
+                  selectionMode ? 'pl-11 pr-5' : 'px-5'
+                }`}
+              >
+                {selectionMode && (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute left-3.5 top-1/2 -translate-y-1/2 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                      selected
+                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white dark:text-[#171717]'
+                        : 'border-[var(--text-secondary)]/50 bg-[var(--bg-canvas)]'
+                    }`}
+                  >
+                    {selected && <Check className="h-3 w-3" strokeWidth={2.75} />}
+                  </span>
+                )}
+
+                <div className="flex items-center justify-center gap-2 max-w-full min-w-0 drop-shadow-[0_1px_8px_rgba(255,255,255,0.9)] dark:drop-shadow-[0_1px_8px_rgba(0,0,0,0.85)]">
+                  <span className="text-[15px] sm:text-base font-semibold text-[var(--text-primary)] truncate">
+                    {titleText}
+                  </span>
+                  <Lock
+                    className="h-4 w-4 shrink-0 text-[var(--accent-primary)]"
+                    strokeWidth={2.25}
+                    aria-hidden="true"
+                  />
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              {selectionMode && (
+                <span
+                  aria-hidden="true"
+                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
+                    selected
+                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white dark:text-[#171717]'
+                      : 'border-[var(--text-secondary)]/50 bg-[var(--bg-canvas)]'
+                  }`}
+                >
+                  {selected && <Check className="h-3 w-3" strokeWidth={2.75} />}
+                </span>
+              )}
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-[15px] sm:text-base font-semibold text-[var(--text-primary)] leading-snug line-clamp-1">
+                    {titleText}
+                  </h3>
+                  {(note.isPinned || note.isFavorite) && (
+                    <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+                      {note.isPinned && (
+                        <Pin
+                          className="h-3.5 w-3.5 text-[var(--accent-primary)] fill-[var(--accent-primary)]"
+                          strokeWidth={2}
+                          aria-label="Pinned"
+                        />
+                      )}
+                      {note.isFavorite && (
+                        <Star
+                          className="h-3.5 w-3.5 text-[var(--accent-primary)] fill-[var(--accent-primary)]"
+                          strokeWidth={2}
+                          aria-label="Favorite"
+                        />
+                      )}
+                    </div>
                   )}
-                  {note.isPinned && (
-                    <Pin
-                      className="h-3.5 w-3.5 text-[var(--accent-primary)] fill-[var(--accent-primary)]"
-                      strokeWidth={2}
-                      aria-label="Pinned"
-                    />
+                </div>
+
+                <p
+                  className={`mt-1 text-[13.5px] sm:text-sm text-[var(--text-secondary)] leading-snug ${
+                    previewLines === 1 ? 'line-clamp-1' : 'line-clamp-2'
+                  }`}
+                >
+                  {preview}
+                </p>
+
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)] tabular-nums">
+                  <span>{dateText}</span>
+                  {showFolderName && folder && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="truncate max-w-[140px]">{folder.name}</span>
+                    </>
                   )}
-                  {note.isFavorite && (
-                    <Star
-                      className="h-3.5 w-3.5 text-[var(--accent-primary)] fill-[var(--accent-primary)]"
-                      strokeWidth={2}
-                      aria-label="Favorite"
+                  {allImages.length > 1 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{allImages.length} photos</span>
+                    </>
+                  )}
+                  {footerBadge && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className={isUrgentBadge ? 'font-medium text-[#E45B5B]' : ''}>
+                        {footerBadge}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {firstImage && (
+                <div className="h-14 w-14 shrink-0 rounded-xl overflow-hidden bg-[var(--bg-canvas)] border border-[var(--card-border)] flex items-center justify-center">
+                  {!imgError ? (
+                    <img
+                      src={firstImage}
+                      alt={titleText}
+                      referrerPolicy="no-referrer"
+                      onError={() => setImgError(true)}
+                      className="h-full w-full object-cover"
                     />
+                  ) : (
+                    <ImageIcon className="h-5 w-5 text-[var(--text-secondary)]" strokeWidth={1.6} />
                   )}
                 </div>
               )}
-            </div>
-
-            <p
-              className={`mt-1 text-[13.5px] sm:text-sm text-[var(--text-secondary)] leading-snug ${
-                previewLines === 1 ? 'line-clamp-1' : 'line-clamp-2'
-              }`}
-            >
-              {preview}
-            </p>
-
-            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-[var(--text-secondary)] tabular-nums">
-              <span>{dateText}</span>
-              {showFolderName && folder && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="truncate max-w-[140px]">{folder.name}</span>
-                </>
-              )}
-              {!isLocked && allImages.length > 1 && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{allImages.length} photos</span>
-                </>
-              )}
-              {footerBadge && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className={isUrgentBadge ? 'font-medium text-[#E45B5B]' : ''}>
-                    {footerBadge}
-                  </span>
-                </>
-              )}
-            </div>
-          </div>
-
-          {firstImage && (
-            <div className="h-14 w-14 shrink-0 rounded-xl overflow-hidden bg-[var(--bg-canvas)] border border-[var(--card-border)] flex items-center justify-center">
-              {!imgError ? (
-                <img
-                  src={firstImage}
-                  alt={titleText}
-                  referrerPolicy="no-referrer"
-                  onError={() => setImgError(true)}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <ImageIcon className="h-5 w-5 text-[var(--text-secondary)]" strokeWidth={1.6} />
-              )}
-            </div>
+            </>
           )}
         </button>
 
