@@ -12,7 +12,7 @@ export function FavoriteNotesScreen() {
 
   return (
     <NavigationShell showMobileTabs showFab={!bulk.selectionMode}>
-      <header className="sticky top-0 z-20 bg-[var(--bg-canvas)]/95 backdrop-blur-md px-5 sm:px-8 pt-5 pb-3">
+      <header className="sticky top-0 z-20 ios-glass-header px-5 sm:px-8 pt-5 pb-3">
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
             Favorites

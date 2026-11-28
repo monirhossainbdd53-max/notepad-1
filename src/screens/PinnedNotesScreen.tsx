@@ -12,7 +12,7 @@ export function PinnedNotesScreen() {
 
   return (
     <NavigationShell showMobileTabs showFab={!bulk.selectionMode}>
-      <header className="sticky top-0 z-20 bg-[var(--bg-canvas)]/95 backdrop-blur-md px-4 sm:px-8 pt-5 pb-3">
+      <header className="sticky top-0 z-20 ios-glass-header px-4 sm:px-8 pt-5 pb-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <button

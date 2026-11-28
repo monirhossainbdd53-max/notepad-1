@@ -216,7 +216,7 @@ export function NotesHomeScreen() {
       fabOpen={createMenuOpen}
       onFabClick={() => setCreateMenuOpen((v) => !v)}
     >
-      <header className="sticky top-0 z-20 bg-[var(--bg-canvas)]/95 backdrop-blur-md px-5 sm:px-8 pt-5 pb-3">
+      <header className="sticky top-0 z-20 ios-glass-header px-5 sm:px-8 pt-5 pb-3">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-2 min-w-0">
             <button

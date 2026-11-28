@@ -312,7 +312,7 @@ export function NoteDetailsScreen() {
     return (
       <NavigationShell showMobileTabs={false}>
         <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)]">
-          <header className="sticky top-0 z-30 flex h-[57px] items-center bg-[var(--bg-canvas)]/95 border-b border-[var(--divider)] px-3 sm:px-6">
+          <header className="sticky top-0 z-30 flex h-[57px] items-center ios-glass-header border-b border-[var(--divider)] px-3 sm:px-6">
             <button
               type="button"
               onClick={goBack}
@@ -507,7 +507,7 @@ export function NoteDetailsScreen() {
     <NavigationShell showMobileTabs={false}>
       <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)]">
         {/* Header */}
-        <header className="sticky top-0 z-30 select-none flex h-[57px] items-center justify-between bg-[var(--bg-canvas)]/95 backdrop-blur-md border-b border-[var(--divider)] px-3 sm:px-6">
+        <header className="sticky top-0 z-30 select-none flex h-[57px] items-center justify-between ios-glass-header border-b border-[var(--divider)] px-3 sm:px-6">
           <button
             type="button"
             onClick={goBack}

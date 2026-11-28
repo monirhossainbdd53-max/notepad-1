@@ -52,6 +52,34 @@ function ScreenRouter() {
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
 
   useEffect(() => {
+    const updateScrolled = (innerScrollTop = 0) => {
+      const scrolled = window.scrollY > 4 || innerScrollTop > 4;
+      document.documentElement.dataset.scrolled = scrolled ? 'true' : 'false';
+    };
+
+    updateScrolled(0);
+
+    const onWindowScroll = () => {
+      updateScrolled(0);
+    };
+
+    const onCaptureScroll = (event: Event) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && target.dataset.headerScrollContainer === 'true') {
+        updateScrolled(target.scrollTop);
+      }
+    };
+
+    window.addEventListener('scroll', onWindowScroll, { passive: true });
+    document.addEventListener('scroll', onCaptureScroll, { passive: true, capture: true });
+
+    return () => {
+      window.removeEventListener('scroll', onWindowScroll);
+      document.removeEventListener('scroll', onCaptureScroll, true);
+    };
+  }, [screen]);
+
+  useEffect(() => {
     if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
       return;
     }

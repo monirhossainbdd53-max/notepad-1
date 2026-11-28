@@ -350,7 +350,7 @@ export function NoteCard({
                 )}
               </div>
 
-              {/* Translucent frosted glass overlay with centered title + lock icon */}
+              {/* Translucent frosted glass overlay with centered lock icon above title */}
               <div
                 className={`absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-white/30 dark:bg-black/30 backdrop-blur-[6px] bg-gradient-to-br from-white/40 via-white/10 to-black/[0.06] dark:from-white/[0.08] dark:via-transparent dark:to-black/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ${
                   selectionMode ? 'pl-11 pr-5' : 'px-5'
@@ -369,15 +369,15 @@ export function NoteCard({
                   </span>
                 )}
 
-                <div className="flex items-center justify-center gap-2 max-w-full min-w-0 drop-shadow-[0_1px_8px_rgba(255,255,255,0.9)] dark:drop-shadow-[0_1px_8px_rgba(0,0,0,0.85)]">
-                  <span className="text-[15px] sm:text-base font-semibold text-[var(--text-primary)] truncate">
-                    {titleText}
-                  </span>
+                <div className="flex flex-col items-center justify-center gap-1.5 text-center max-w-full min-w-0 drop-shadow-[0_1px_8px_rgba(255,255,255,0.9)] dark:drop-shadow-[0_1px_8px_rgba(0,0,0,0.85)]">
                   <Lock
-                    className="h-4 w-4 shrink-0 text-[var(--accent-primary)]"
-                    strokeWidth={2.25}
+                    className="h-7 w-7 shrink-0 text-[var(--accent-primary)]"
+                    strokeWidth={2.1}
                     aria-hidden="true"
                   />
+                  <span className="text-sm sm:text-[15px] font-semibold text-[var(--text-primary)] truncate max-w-full">
+                    {titleText}
+                  </span>
                 </div>
               </div>
             </>

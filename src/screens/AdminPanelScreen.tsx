@@ -695,7 +695,7 @@ export function AdminPanelScreen() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-20 h-[61px] bg-[var(--bg-canvas)]/95 backdrop-blur-md border-b border-[var(--divider)] px-4 sm:px-8 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-20 h-[61px] ios-glass-header border-b border-[var(--divider)] px-4 sm:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"

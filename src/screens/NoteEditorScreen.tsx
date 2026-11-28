@@ -221,7 +221,7 @@ export function NoteEditorScreen({ mode }: NoteEditorScreenProps) {
     return (
       <NavigationShell showMobileTabs={false}>
         <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)]">
-          <header className="sticky top-0 z-30 flex h-[57px] items-center bg-[var(--bg-canvas)]/95 border-b border-[var(--divider)] px-3 sm:px-6">
+          <header className="sticky top-0 z-30 flex h-[57px] items-center ios-glass-header border-b border-[var(--divider)] px-3 sm:px-6">
             <button
               type="button"
               onClick={goBack}
@@ -378,10 +378,10 @@ export function NoteEditorScreen({ mode }: NoteEditorScreenProps) {
     <NavigationShell showMobileTabs={false} noPaddingBottom>
       <div
         style={viewportStyle}
-        className="h-[100dvh] flex flex-col overflow-hidden bg-[var(--bg-canvas)]"
+        className="relative h-[100dvh] flex flex-col overflow-hidden bg-[var(--bg-canvas)]"
       >
         {/* Top Editor Header */}
-        <header className="shrink-0 z-30 select-none flex h-[57px] items-center justify-between bg-[var(--bg-canvas)]/95 backdrop-blur-md border-b border-[var(--divider)] px-3 sm:px-6">
+        <header className="absolute top-0 inset-x-0 z-30 select-none flex h-[57px] items-center justify-between ios-glass-header border-b border-[var(--divider)] px-3 sm:px-6">
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -536,6 +536,7 @@ export function NoteEditorScreen({ mode }: NoteEditorScreenProps) {
           onChangeImages={handleImagesChange}
           autoFocusBody={mode === 'create'}
           initialCursorTarget={activeCursorTarget}
+          headerOverlay
         />
 
         <FolderPickerDialog

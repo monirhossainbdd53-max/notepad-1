@@ -22,7 +22,7 @@ export function ArchiveScreen() {
 
   return (
     <NavigationShell showMobileTabs>
-      <header className="sticky top-0 z-20 bg-[var(--bg-canvas)]/95 backdrop-blur-md px-4 sm:px-8 pt-5 pb-3">
+      <header className="sticky top-0 z-20 ios-glass-header px-4 sm:px-8 pt-5 pb-3">
         <div className="flex items-center gap-2">
           <button
             type="button"

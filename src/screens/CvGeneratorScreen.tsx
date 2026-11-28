@@ -272,7 +272,7 @@ export function CvGeneratorScreen() {
 
   return (
     <NavigationShell showMobileTabs={false} noPaddingBottom>
-      <header className="sticky top-0 z-20 bg-[var(--bg-canvas)]/95 backdrop-blur-md border-b border-[var(--divider)] px-4 sm:px-8 py-3.5">
+      <header className="sticky top-0 z-20 ios-glass-header border-b border-[var(--divider)] px-4 sm:px-8 py-3.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button

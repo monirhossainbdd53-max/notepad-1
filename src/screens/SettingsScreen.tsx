@@ -5,7 +5,6 @@ import {
   CalendarClock,
   CalendarDays,
   Check,
-  CheckCircle2,
   ChevronRight,
   Cloud,
   CloudDownload,
@@ -22,7 +21,6 @@ import {
   RotateCcw,
   ShieldCheck,
   Trash2,
-  User,
   Vibrate,
 } from 'lucide-react';
 import { ConfirmDialog, InfoSheetDialog } from '../components/ConfirmDialog';
@@ -88,7 +86,6 @@ export function SettingsScreen() {
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const [pinSheetOpen, setPinSheetOpen] = useState(false);
   const [biometricBusy, setBiometricBusy] = useState(false);
-  const [avatarError, setAvatarError] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<'txt' | 'pdf' | null>(null);
 
   const isGuest = account.isGuest !== false;
@@ -101,14 +98,6 @@ export function SettingsScreen() {
       : theme !== 'system' && palette === 'botanical-sage'
       ? 'Botanical Sage'
       : 'System';
-
-  const initials = (account.name || '')
-    .split(' ')
-    .filter(Boolean)
-    .map((p) => p[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
 
   const handleExportZip = async (format: 'txt' | 'pdf') => {
     if (exportingFormat) return;
@@ -204,58 +193,13 @@ export function SettingsScreen() {
 
   return (
     <NavigationShell showMobileTabs>
-      <header className="sticky top-0 z-20 bg-[var(--bg-canvas)]/95 backdrop-blur-md px-5 sm:px-8 pt-5 pb-3">
+      <header className="sticky top-0 z-20 ios-glass-header px-5 sm:px-8 pt-5 pb-3">
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
           Settings
         </h1>
       </header>
 
       <section className="px-5 sm:px-8 pt-2 space-y-6">
-        {/* Account Card */}
-        <div>
-          <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
-            Account
-          </h2>
-          <button
-            type="button"
-            onClick={() => navigate('account')}
-            className="flex w-full items-center justify-between gap-3 rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] p-4 text-left hover:border-[var(--accent-primary)]/60 transition-colors cursor-pointer"
-          >
-            <span className="flex items-center gap-3.5 min-w-0">
-              {!isGuest && account.photoUrl && !avatarError ? (
-                <img
-                  src={account.photoUrl}
-                  alt={account.name}
-                  referrerPolicy="no-referrer"
-                  onError={() => setAvatarError(true)}
-                  className="h-12 w-12 shrink-0 rounded-full object-cover border border-[var(--divider)]"
-                />
-              ) : (
-                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-sm font-bold text-[var(--accent-primary)]">
-                  {isGuest ? <User className="h-5 w-5" /> : initials || <User className="h-5 w-5" />}
-                </span>
-              )}
-              <span className="min-w-0">
-                <span className="flex items-center gap-1.5 min-w-0">
-                  <span className="text-[15px] font-semibold text-[var(--text-primary)] truncate">
-                    {isGuest ? 'Guest Account' : account.name}
-                  </span>
-                  {!isGuest && account.emailVerified && (
-                    <CheckCircle2
-                      className="h-3.5 w-3.5 shrink-0 text-[#2E7D32] dark:text-[#81C995]"
-                      strokeWidth={2.25}
-                    />
-                  )}
-                </span>
-                <span className="block text-xs text-[var(--text-secondary)] truncate">
-                  {isGuest ? 'Sign in with Google to back up' : account.email}
-                </span>
-              </span>
-            </span>
-            <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
-          </button>
-        </div>
-
         {/* Preferences */}
         <div>
           <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">

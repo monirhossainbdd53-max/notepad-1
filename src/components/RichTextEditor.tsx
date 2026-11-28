@@ -106,6 +106,7 @@ interface RichTextEditorProps {
   onChangeImages: (images: string[]) => void;
   autoFocusBody?: boolean;
   initialCursorTarget?: EditorCursorTarget | null;
+  headerOverlay?: boolean;
 }
 
 interface DragGhostState {
@@ -175,6 +176,7 @@ export function RichTextEditor({
   onChangeImages,
   autoFocusBody = false,
   initialCursorTarget = null,
+  headerOverlay = false,
 }: RichTextEditorProps) {
   const { isPremium, maxImagesAllowed, requestUpgrade, showToast, textToolsConfig } = useNotes();
   const toolRules = textToolsConfig.tools;
@@ -2052,7 +2054,10 @@ export function RichTextEditor({
       {/* Distraction-free scrollable writing & inline media area */}
       <div
         ref={scrollContainerRef}
-        className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 pt-6 pb-8"
+        data-header-scroll-container="true"
+        className={`flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 pb-8 ${
+          headerOverlay ? 'pt-[calc(57px+1.5rem)]' : 'pt-6'
+        }`}
       >
         <input
           ref={titleInputRef}
