@@ -605,7 +605,6 @@ export function AdminPanelScreen() {
   );
 
   const premiumFeatureSummary = [
-    appControlsConfig.premiumControls.features.themePalettes ? 'Themes: Premium' : 'Themes: Free',
     appControlsConfig.premiumControls.features.noteLock ? 'Lock: Premium' : 'Lock: Free',
     appControlsConfig.premiumControls.features.driveBackup ? 'Drive: Premium' : 'Drive: Free',
   ].join(' · ');
@@ -1203,7 +1202,6 @@ export function AdminPanelScreen() {
                   <div className="divide-y divide-[var(--divider)]">
                     {(
                       [
-                        { key: 'themePalettes', title: 'Theme Palettes', desc: 'Sepia, Sage & Slate' },
                         { key: 'noteLock', title: 'Note Lock', desc: 'Fingerprint & 4-digit PIN lock' },
                         { key: 'driveBackup', title: 'Google Drive Backup', desc: 'Cloud backup & restore' },
                       ] as const

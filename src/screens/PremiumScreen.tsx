@@ -9,7 +9,6 @@ import {
   FolderOpen,
   Loader2,
   Lock,
-  Palette,
   RotateCcw,
   Sparkles,
   Wallet,
@@ -81,15 +80,6 @@ export function PremiumScreen() {
           ? 'Headings, quotes, checklists & unlimited photos per note'
           : `Headings, quotes, checklists & more than ${freeLimits.maxImagesPerNote} ${freeLimits.maxImagesPerNote === 1 ? 'photo' : 'photos'} per note`,
     },
-    ...(premFeatures.themePalettes
-      ? [
-          {
-            icon: Palette,
-            title: 'Premium themes',
-            detail: 'Sepia, Sage, and Slate color palettes',
-          },
-        ]
-      : []),
     ...(premFeatures.noteLock
       ? [
           {

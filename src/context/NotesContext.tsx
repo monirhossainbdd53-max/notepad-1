@@ -92,7 +92,7 @@ interface PersistedState {
   notes: Note[];
   folders: Folder[];
   theme: ThemePreference;
-  palette: ThemePalette;
+  palette: ThemePalette | null;
   noteFontSize: NoteFontSize;
   isPremium: boolean;
   notePin: string | null;
@@ -162,7 +162,7 @@ interface NotesContextValue {
   folders: Folder[];
   theme: ThemePreference;
   setTheme: (theme: ThemePreference) => void;
-  palette: ThemePalette;
+  palette: ThemePalette | null;
   setPalette: (palette: ThemePalette) => void;
   noteFontSize: NoteFontSize;
   setNoteFontSize: (size: NoteFontSize) => void;
@@ -197,7 +197,6 @@ interface NotesContextValue {
   updateAdminAppControlsConfig: (
     next: Pick<AppControlsConfig, 'freeLimits' | 'announcement' | 'premiumControls'>
   ) => Promise<boolean>;
-  canUsePremiumPalettes: boolean;
   canUseNoteLock: boolean;
   canUseDriveBackup: boolean;
   canCreateNote: boolean;
@@ -270,7 +269,7 @@ const defaultPersistedState: PersistedState = {
   notes: INITIAL_NOTES,
   folders: DEFAULT_FOLDERS,
   theme: 'system',
-  palette: 'default',
+  palette: null,
   noteFontSize: NOTE_FONT_SIZE_DEFAULT,
   isPremium: false,
   notePin: null,
@@ -355,8 +354,16 @@ function loadInitialState(): PersistedState {
     return {
       notes: cleanedNotes,
       folders: loadedFolders,
-      theme: 'system',
-      palette: parsed.palette || 'default',
+      theme:
+        parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system'
+          ? parsed.theme
+          : 'system',
+      palette:
+        parsed.palette === 'classic-warm' ||
+        parsed.palette === 'midnight-luxury' ||
+        parsed.palette === 'botanical-sage'
+          ? parsed.palette
+          : null,
       noteFontSize: normalizeNoteFontSize(parsed.noteFontSize),
       isPremium: Boolean(parsed.isPremium),
       notePin: typeof parsed.notePin === 'string' ? parsed.notePin : null,
@@ -458,7 +465,7 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   const [notes, setNotes] = useState<Note[]>(initial.notes);
   const [folders, setFolders] = useState<Folder[]>(initial.folders);
   const [theme, setThemeState] = useState<ThemePreference>(initial.theme);
-  const [palette, setPaletteState] = useState<ThemePalette>(initial.palette);
+  const [palette, setPaletteState] = useState<ThemePalette | null>(initial.palette);
   const [noteFontSize, setNoteFontSizeState] = useState<NoteFontSize>(initial.noteFontSize);
   const [isPremiumState, setIsPremiumState] = useState<boolean>(initial.isPremium);
   const [notePin, setNotePinState] = useState<string | null>(initial.notePin);
@@ -581,7 +588,8 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  const resolvedTheme: 'light' | 'dark' = systemDark ? 'dark' : 'light';
+  const resolvedTheme: 'light' | 'dark' =
+    theme === 'system' ? (systemDark ? 'dark' : 'light') : theme;
 
   useEffect(() => {
     const root = document.documentElement;
@@ -613,23 +621,19 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   const canViewSubscriptionPage = !hasPaidSubscription && !isInTryMode;
   const isPremium = hasPaidSubscription || isInTryMode;
 
-  const canUsePremiumPalettes =
-    isPremium || !appControlsConfig.premiumControls.features.themePalettes;
   const canUseNoteLock =
     isPremium || !appControlsConfig.premiumControls.features.noteLock;
   const canUseDriveBackup =
     isPremium || !appControlsConfig.premiumControls.features.driveBackup;
 
-  // Sync active palette to <html>; if user downgrades to Free and themes require Premium, revert visual palette to default cleanly
   useEffect(() => {
     const root = document.documentElement;
-    const activePalette = canUsePremiumPalettes ? palette : 'default';
-    if (activePalette === 'default') {
+    if (theme === 'system' || !palette) {
       root.removeAttribute('data-palette');
     } else {
-      root.setAttribute('data-palette', activePalette);
+      root.setAttribute('data-palette', palette);
     }
-  }, [canUsePremiumPalettes, palette]);
+  }, [theme, palette]);
 
   useEffect(() => {
     const normalized = normalizeNoteFontSize(noteFontSize);
@@ -1329,22 +1333,19 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
 
   const setTheme = useCallback((nextTheme: ThemePreference) => {
     setThemeState(nextTheme);
+    if (nextTheme === 'system') {
+      setPaletteState(null);
+    }
+  }, []);
+
+  const setPalette = useCallback((nextPalette: ThemePalette) => {
+    setThemeState(nextPalette === 'midnight-luxury' ? 'dark' : 'light');
+    setPaletteState(nextPalette);
   }, []);
 
   const setNoteFontSize = useCallback((size: NoteFontSize) => {
     setNoteFontSizeState(normalizeNoteFontSize(size));
   }, []);
-
-  const setPalette = useCallback(
-    (nextPalette: ThemePalette) => {
-      if (nextPalette !== 'default' && !canUsePremiumPalettes) {
-        requestUpgrade(`Premium themes require a ${APP_CONFIG.premiumName} subscription.`);
-        return;
-      }
-      setPaletteState(nextPalette);
-    },
-    [canUsePremiumPalettes, requestUpgrade]
-  );
 
   const setIsPremium = useCallback(
     (value: boolean) => {
@@ -1987,7 +1988,7 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     setFolders(DEFAULT_FOLDERS);
     setAccount(INITIAL_ACCOUNT);
     setRecentSearches(INITIAL_RECENT_SEARCHES);
-    setPaletteState('default');
+    setThemeState('system');
     setNotePinState(null);
     setNoteLockMethodState(null);
     setUnlockedNoteIds([]);
@@ -2074,7 +2075,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     appControlsSyncError,
     appControlsSaving,
     updateAdminAppControlsConfig,
-    canUsePremiumPalettes,
     canUseNoteLock,
     canUseDriveBackup,
     canCreateNote,

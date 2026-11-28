@@ -29,12 +29,14 @@
         try {
           var raw = localStorage.getItem('notes_app_state_v2');
           var parsed = raw ? JSON.parse(raw) : null;
+          var savedTheme = parsed && parsed.theme ? parsed.theme : 'system';
           var isDark =
-            window.matchMedia &&
-            window.matchMedia('(prefers-color-scheme: dark)').matches;
+            savedTheme === 'system'
+              ? window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+              : savedTheme === 'dark';
           var root = document.documentElement;
           if (isDark) root.classList.add('dark');
-          if (parsed && parsed.palette && parsed.palette !== 'default') {
+          if (savedTheme !== 'system' && parsed && parsed.palette) {
             root.setAttribute('data-palette', parsed.palette);
           }
           if (parsed && parsed.noteFontSize !== undefined) {

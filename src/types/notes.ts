@@ -29,7 +29,7 @@ export type EditorCursorTarget =
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 
-export type ThemePalette = 'default' | 'sepia' | 'sage' | 'slate';
+export type ThemePalette = 'classic-warm' | 'midnight-luxury' | 'botanical-sage';
 
 export const NOTE_FONT_SIZE_MIN = 12;
 export const NOTE_FONT_SIZE_MAX = 24;
@@ -271,7 +271,6 @@ export interface AnnouncementBannerConfig {
 }
 
 export interface PremiumFeatureFlags {
-  themePalettes: boolean;
   noteLock: boolean;
   driveBackup: boolean;
 }

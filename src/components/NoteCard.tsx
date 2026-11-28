@@ -236,7 +236,7 @@ export function NoteCard({
           className={`absolute inset-0 flex items-center rounded-2xl px-6 transition-colors ${
             isSwipingRight || dismissDirection === 'right'
               ? 'justify-start bg-[#E45B5B] text-white'
-              : 'justify-end bg-[#D9A928] text-[#171717]'
+              : 'justify-end bg-[#D6AD3A] text-[#171717]'
           }`}
         >
           {isSwipingRight || dismissDirection === 'right' ? (

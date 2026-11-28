@@ -39,10 +39,10 @@ import { formatFullDate, formatTrashRetentionDuration } from '../utils/noteHelpe
 export function SettingsScreen() {
   const {
     account,
+    theme,
     palette,
     isPremium,
     canViewSubscriptionPage,
-    canUsePremiumPalettes,
     canUseNoteLock,
     canUseDriveBackup,
     isAdmin,
@@ -93,15 +93,14 @@ export function SettingsScreen() {
 
   const isGuest = account.isGuest !== false;
 
-  const activePalette = canUsePremiumPalettes ? palette : 'default';
   const themeLabel =
-    activePalette === 'sepia'
-      ? 'Warm Sepia'
-      : activePalette === 'sage'
+    theme !== 'system' && palette === 'classic-warm'
+      ? 'Classic Warm'
+      : theme !== 'system' && palette === 'midnight-luxury'
+      ? 'Midnight Luxury'
+      : theme !== 'system' && palette === 'botanical-sage'
       ? 'Botanical Sage'
-      : activePalette === 'slate'
-      ? 'Crisp Slate'
-      : 'Classic Warm';
+      : 'System';
 
   const initials = (account.name || '')
     .split(' ')
@@ -220,7 +219,7 @@ export function SettingsScreen() {
           <button
             type="button"
             onClick={() => navigate('account')}
-            className="flex w-full items-center justify-between gap-3 rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-4 text-left hover:border-[var(--accent-primary)]/60 transition-colors cursor-pointer"
+            className="flex w-full items-center justify-between gap-3 rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] p-4 text-left hover:border-[var(--accent-primary)]/60 transition-colors cursor-pointer"
           >
             <span className="flex items-center gap-3.5 min-w-0">
               {!isGuest && account.photoUrl && !avatarError ? (
@@ -262,7 +261,7 @@ export function SettingsScreen() {
           <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
             Preferences
           </h2>
-          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] divide-y divide-[var(--divider)]">
+          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)]">
             <button
               type="button"
               onClick={() => navigate('appearance')}
@@ -320,7 +319,7 @@ export function SettingsScreen() {
           <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
             Storage
           </h2>
-          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] divide-y divide-[var(--divider)] overflow-hidden">
+          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
             <button
               type="button"
               onClick={() => setBackupOpen(true)}
@@ -376,7 +375,7 @@ export function SettingsScreen() {
             <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
               Premium
             </h2>
-            <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] divide-y divide-[var(--divider)]">
+            <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)]">
               <button
                 type="button"
                 onClick={() => navigate('premium')}
@@ -412,7 +411,7 @@ export function SettingsScreen() {
           <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
             Support
           </h2>
-          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] divide-y divide-[var(--divider)]">
+          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)]">
             <button
               type="button"
               onClick={() => navigate('help')}
@@ -447,7 +446,7 @@ export function SettingsScreen() {
             <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
               Admin
             </h2>
-            <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)]">
+            <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)]">
               <button
                 type="button"
                 onClick={() => navigate('admin')}

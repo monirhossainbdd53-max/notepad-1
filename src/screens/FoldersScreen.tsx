@@ -277,7 +277,7 @@ export function FoldersScreen() {
           </div>
         )}
 
-        <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] divide-y divide-[var(--divider)]">
+        <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)]">
           <button
             type="button"
             onClick={() => navigate('archive')}

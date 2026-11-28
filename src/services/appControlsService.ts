@@ -25,7 +25,6 @@ export const DEFAULT_APP_CONTROLS_CONFIG: AppControlsConfig = {
   },
   premiumControls: {
     features: {
-      themePalettes: true,
       noteLock: true,
       driveBackup: false,
     },
@@ -102,10 +101,6 @@ export function normalizeAppControlsConfig(
     },
     premiumControls: {
       features: {
-        themePalettes:
-          typeof rawPrem?.features?.themePalettes === 'boolean'
-            ? rawPrem.features.themePalettes
-            : def.premiumControls.features.themePalettes,
         noteLock:
           typeof rawPrem?.features?.noteLock === 'boolean'
             ? rawPrem.features.noteLock

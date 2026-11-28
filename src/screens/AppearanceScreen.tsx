@@ -1,19 +1,8 @@
 import React, { useCallback, useRef } from 'react';
-import {
-  BookOpen,
-  ChevronLeft,
-  Droplets,
-  Leaf,
-  Lock,
-  Sparkles,
-} from 'lucide-react';
+import { ChevronLeft, Leaf, MoonStar, Sparkles, SunMoon } from 'lucide-react';
 import { NavigationShell } from '../components/NavigationShell';
 import { useNotes } from '../context/NotesContext';
-import {
-  NOTE_FONT_SIZE_MAX,
-  NOTE_FONT_SIZE_MIN,
-  ThemePalette,
-} from '../types/notes';
+import { NOTE_FONT_SIZE_MAX, NOTE_FONT_SIZE_MIN } from '../types/notes';
 
 const FONT_SIZE_STEPS = Array.from(
   { length: NOTE_FONT_SIZE_MAX - NOTE_FONT_SIZE_MIN + 1 },
@@ -22,54 +11,20 @@ const FONT_SIZE_STEPS = Array.from(
 
 export function AppearanceScreen() {
   const {
+    theme,
+    setTheme,
     palette,
     setPalette,
     noteFontSize,
     setNoteFontSize,
-    canUsePremiumPalettes,
     goBack,
   } = useNotes();
 
   const trackRef = useRef<HTMLDivElement | null>(null);
-
-  const paletteOptions: {
-    id: ThemePalette;
-    name: string;
-    iconColorClass: string;
-    icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
-    premiumOnly: boolean;
-  }[] = [
-    {
-      id: 'default',
-      name: 'Classic Warm',
-      iconColorClass: 'text-[#D9A928]',
-      icon: Sparkles,
-      premiumOnly: false,
-    },
-    {
-      id: 'sepia',
-      name: 'Warm Sepia',
-      iconColorClass: 'text-[#C27D20]',
-      icon: BookOpen,
-      premiumOnly: true,
-    },
-    {
-      id: 'sage',
-      name: 'Botanical Sage',
-      iconColorClass: 'text-[#4D8A5E]',
-      icon: Leaf,
-      premiumOnly: true,
-    },
-    {
-      id: 'slate',
-      name: 'Crisp Slate',
-      iconColorClass: 'text-[#4C76B8]',
-      icon: Droplets,
-      premiumOnly: true,
-    },
-  ];
-
-  const activePalette = canUsePremiumPalettes ? palette : 'default';
+  const isSystemActive = theme === 'system';
+  const isClassicWarmActive = !isSystemActive && palette === 'classic-warm';
+  const isMidnightLuxuryActive = !isSystemActive && palette === 'midnight-luxury';
+  const isBotanicalSageActive = !isSystemActive && palette === 'botanical-sage';
 
   const clampedSize = Math.min(
     NOTE_FONT_SIZE_MAX,
@@ -139,52 +94,119 @@ export function AppearanceScreen() {
       </header>
 
       <section className="px-5 sm:px-8 pt-3 pb-12 space-y-6">
-        {/* 3-Column Theme Mode Grid (Auto-synced with device Light/Dark mode) */}
+        {/* Theme Mode: System button only */}
         <div>
           <h2 className="px-1 mb-2.5 text-xs font-semibold text-[var(--text-secondary)]">
             Theme Mode
           </h2>
           <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-            {paletteOptions.map((item) => {
-              const Icon = item.icon;
-              const selected = activePalette === item.id;
-              const locked = item.premiumOnly && !canUsePremiumPalettes;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setPalette(item.id)}
-                  aria-pressed={selected}
-                  className={`relative flex min-h-[90px] sm:min-h-[96px] flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3.5 text-center transition-all cursor-pointer ${
-                    selected
-                      ? 'bg-[var(--accent-soft)] border-[var(--accent-primary)] shadow-sm'
-                      : 'bg-[var(--bg-card)] border-[var(--divider)] hover:border-[var(--card-border)] shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
-                  }`}
-                >
-                  {locked && (
-                    <Lock
-                      className="absolute top-2.5 right-2.5 h-3.5 w-3.5 text-[var(--accent-primary)]"
-                      strokeWidth={2}
-                    />
-                  )}
-                  <Icon
-                    className={`h-6 w-6 shrink-0 ${
-                      selected ? 'text-[var(--accent-primary)]' : item.iconColorClass
-                    }`}
-                    strokeWidth={selected ? 2.1 : 1.85}
-                  />
-                  <span
-                    className={`text-xs leading-tight tracking-tight ${
-                      selected
-                        ? 'font-semibold text-[var(--accent-primary)]'
-                        : 'font-medium text-[var(--text-primary)]'
-                    }`}
-                  >
-                    {item.name}
-                  </span>
-                </button>
-              );
-            })}
+            <button
+              type="button"
+              onClick={() => setTheme('system')}
+              aria-pressed={isSystemActive}
+              className={`relative flex min-h-[90px] sm:min-h-[96px] flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3.5 text-center transition-all cursor-pointer ${
+                isSystemActive
+                  ? 'bg-[var(--accent-soft)] border-[var(--accent-primary)] shadow-sm'
+                  : 'bg-[var(--bg-card)] border-[var(--card-border)] hover:border-[var(--accent-primary)]/70 shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
+              }`}
+            >
+              <SunMoon
+                className={`h-6 w-6 shrink-0 ${
+                  isSystemActive ? 'text-[var(--accent-primary)]' : 'text-[var(--text-secondary)]'
+                }`}
+                strokeWidth={isSystemActive ? 2.1 : 1.85}
+              />
+              <span
+                className={`text-xs leading-tight tracking-tight ${
+                  isSystemActive
+                    ? 'font-semibold text-[var(--accent-primary)]'
+                    : 'font-medium text-[var(--text-primary)]'
+                }`}
+              >
+                System
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPalette('classic-warm')}
+              aria-pressed={isClassicWarmActive}
+              className={`relative flex min-h-[90px] sm:min-h-[96px] flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3.5 text-center transition-all cursor-pointer ${
+                isClassicWarmActive
+                  ? 'bg-[var(--accent-soft)] border-[var(--accent-primary)] shadow-sm'
+                  : 'bg-[var(--bg-card)] border-[var(--card-border)] hover:border-[var(--accent-primary)]/70 shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
+              }`}
+            >
+              <Sparkles
+                className={`h-6 w-6 shrink-0 ${
+                  isClassicWarmActive ? 'text-[var(--accent-primary)]' : 'text-[#D6AD3A]'
+                }`}
+                strokeWidth={isClassicWarmActive ? 2.1 : 1.85}
+              />
+              <span
+                className={`text-xs leading-tight tracking-tight ${
+                  isClassicWarmActive
+                    ? 'font-semibold text-[var(--accent-primary)]'
+                    : 'font-medium text-[var(--text-primary)]'
+                }`}
+              >
+                Classic Warm
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPalette('midnight-luxury')}
+              aria-pressed={isMidnightLuxuryActive}
+              className={`relative flex min-h-[90px] sm:min-h-[96px] flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3.5 text-center transition-all cursor-pointer ${
+                isMidnightLuxuryActive
+                  ? 'bg-[var(--accent-soft)] border-[var(--accent-primary)] shadow-sm'
+                  : 'bg-[var(--bg-card)] border-[var(--card-border)] hover:border-[var(--accent-primary)]/70 shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
+              }`}
+            >
+              <MoonStar
+                className={`h-6 w-6 shrink-0 ${
+                  isMidnightLuxuryActive ? 'text-[var(--accent-primary)]' : 'text-[#D9B65B]'
+                }`}
+                strokeWidth={isMidnightLuxuryActive ? 2.1 : 1.85}
+              />
+              <span
+                className={`text-xs leading-tight tracking-tight ${
+                  isMidnightLuxuryActive
+                    ? 'font-semibold text-[var(--accent-primary)]'
+                    : 'font-medium text-[var(--text-primary)]'
+                }`}
+              >
+                Midnight Luxury
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setPalette('botanical-sage')}
+              aria-pressed={isBotanicalSageActive}
+              className={`relative flex min-h-[90px] sm:min-h-[96px] flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3.5 text-center transition-all cursor-pointer ${
+                isBotanicalSageActive
+                  ? 'bg-[var(--accent-soft)] border-[var(--accent-primary)] shadow-sm'
+                  : 'bg-[var(--bg-card)] border-[var(--card-border)] hover:border-[var(--accent-primary)]/70 shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
+              }`}
+            >
+              <Leaf
+                className={`h-6 w-6 shrink-0 ${
+                  isBotanicalSageActive ? 'text-[var(--accent-primary)]' : 'text-[#73977B]'
+                }`}
+                strokeWidth={isBotanicalSageActive ? 2.1 : 1.85}
+              />
+              <span
+                className={`text-xs leading-tight tracking-tight ${
+                  isBotanicalSageActive
+                    ? 'font-semibold text-[var(--accent-primary)]'
+                    : 'font-medium text-[var(--text-primary)]'
+                }`}
+              >
+                Botanical Sage
+              </span>
+            </button>
           </div>
         </div>
 
@@ -199,7 +221,7 @@ export function AppearanceScreen() {
             </span>
           </div>
 
-          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] px-4 py-4">
+          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] px-4 py-4">
             <div className="flex items-center gap-3.5">
               <button
                 type="button"
@@ -279,7 +301,7 @@ export function AppearanceScreen() {
           </div>
 
           {/* Live Note Text Size & Theme Preview Directly Below */}
-          <div className="mt-3 rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5">
+          <div className="mt-3 rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] p-5">
             <p className="text-xs font-medium text-[var(--text-secondary)]">Preview</p>
             <h3 className="mt-2 text-base font-semibold text-[var(--text-primary)]">
               Morning reading notes

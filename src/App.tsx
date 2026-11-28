@@ -237,7 +237,7 @@ function ScreenRouter() {
                   dismissToast();
                   fn?.();
                 }}
-                className="pl-2 border-l border-white/20 dark:border-[var(--divider)] font-semibold text-[#D9A928] hover:opacity-85 cursor-pointer"
+                className="pl-2 border-l border-white/20 dark:border-[var(--divider)] font-semibold text-[#D6AD3A] hover:opacity-85 cursor-pointer"
               >
                 Undo
               </button>
