@@ -240,7 +240,8 @@ export type TextToolId =
   | 'numbered_list'
   | 'checklist'
   | 'code_block'
-  | 'ocr_scan';
+  | 'ocr_scan'
+  | 'ai_enhance';
 
 export interface TextToolRule {
   enabled: boolean;

@@ -1,61 +1,40 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  AlarmClock,
-  Bell,
   CalendarClock,
-  CalendarDays,
-  Check,
   ChevronRight,
   Cloud,
   CloudDownload,
   CloudUpload,
   Crown,
   FileText,
-  Fingerprint,
   HelpCircle,
   Info,
-  KeyRound,
   Loader2,
   Lock,
-  Moon,
   RotateCcw,
   ShieldCheck,
   Trash2,
-  Vibrate,
 } from 'lucide-react';
 import { ConfirmDialog, InfoSheetDialog } from '../components/ConfirmDialog';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { NavigationShell } from '../components/NavigationShell';
-import { PinDialog } from '../components/PinDialog';
 import { TrashRetentionDialog } from '../components/TrashRetentionDialog';
 import { APP_CONFIG } from '../config/appConfig';
 import { useNotes } from '../context/NotesContext';
-import { verifyBiometricIdentity } from '../utils/biometricHelper';
+import { getInstalledAppVersion } from '../services/appUpdateService';
 import { exportNotesAsPdfZip, exportNotesAsTextZip } from '../utils/exportNotesZip';
 import { formatFullDate, formatTrashRetentionDuration } from '../utils/noteHelpers';
 
 export function SettingsScreen() {
   const {
     account,
-    theme,
-    palette,
     isPremium,
     canViewSubscriptionPage,
-    canUseNoteLock,
     canUseDriveBackup,
     isAdmin,
-    notePin,
-    setNotePin,
-    noteLockMethod,
-    enableFingerprintLock,
-    disableNoteLock,
-    biometricSupported,
-    biometryLabel,
     requestUpgrade,
     folders,
     notes,
-    notifications,
-    updateNotifications,
     authLoading,
     authError,
     driveBusy,
@@ -72,7 +51,6 @@ export function SettingsScreen() {
     showToast,
   } = useNotes();
 
-  const [notifOpen, setNotifOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [autoBackupOpen, setAutoBackupOpen] = useState(false);
   const [trashRetentionOpen, setTrashRetentionOpen] = useState(false);
@@ -83,21 +61,26 @@ export function SettingsScreen() {
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [restoreTxId, setRestoreTxId] = useState('');
   const [restoreStatusMsg, setRestoreStatusMsg] = useState<string | null>(null);
-  const [pinDialogOpen, setPinDialogOpen] = useState(false);
-  const [pinSheetOpen, setPinSheetOpen] = useState(false);
-  const [biometricBusy, setBiometricBusy] = useState(false);
   const [exportingFormat, setExportingFormat] = useState<'txt' | 'pdf' | null>(null);
+  const [appVersion, setAppVersion] = useState<string>(
+    (import.meta.env.VITE_APP_VERSION || '1.0.0').replace(/^v/i, '')
+  );
+
+  useEffect(() => {
+    let active = true;
+    void getInstalledAppVersion()
+      .then((ver) => {
+        if (active && ver) {
+          setAppVersion(ver.replace(/^v/i, ''));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const isGuest = account.isGuest !== false;
-
-  const themeLabel =
-    theme !== 'system' && palette === 'classic-warm'
-      ? 'Classic Warm'
-      : theme !== 'system' && palette === 'midnight-luxury'
-      ? 'Midnight Luxury'
-      : theme !== 'system' && palette === 'botanical-sage'
-      ? 'Botanical Sage'
-      : 'System';
 
   const handleExportZip = async (format: 'txt' | 'pdf') => {
     if (exportingFormat) return;
@@ -160,37 +143,6 @@ export function SettingsScreen() {
     setAutoBackupOpen(false);
   };
 
-  const handleNotePinClick = () => {
-    if (!canUseNoteLock) {
-      requestUpgrade(`Secure Note Lock is a ${APP_CONFIG.premiumName} feature.`);
-      return;
-    }
-    setPinSheetOpen(true);
-  };
-
-  const handleSelectFingerprintOption = async () => {
-    if (noteLockMethod === 'fingerprint' || biometricBusy) return;
-    if (!biometricSupported) {
-      showToast(`${biometryLabel} is not available on this device`, 'danger');
-      return;
-    }
-    setBiometricBusy(true);
-    try {
-      const res = await verifyBiometricIdentity({
-        title: `Enable ${biometryLabel} Unlock`,
-        subtitle: 'Confirm your identity',
-        reason: `Verify ${biometryLabel.toLowerCase()} to use it as your note lock`,
-      });
-      if (res.verified) {
-        enableFingerprintLock();
-      } else if (!res.cancelled && res.errorMessage) {
-        showToast(res.errorMessage, 'danger');
-      }
-    } finally {
-      setBiometricBusy(false);
-    }
-  };
-
   return (
     <NavigationShell showMobileTabs>
       <header className="sticky top-0 z-20 ios-glass-header px-5 sm:px-8 pt-5 pb-3">
@@ -200,80 +152,31 @@ export function SettingsScreen() {
       </header>
 
       <section className="px-5 sm:px-8 pt-2 space-y-6">
-        {/* Preferences */}
+        {/* Data & Backup */}
         <div>
           <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
-            Preferences
-          </h2>
-          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)]">
-            <button
-              type="button"
-              onClick={() => navigate('appearance')}
-              className="flex w-full min-h-[54px] items-center justify-between px-4 text-left hover:bg-[var(--bg-subtle)]/50 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3 text-sm font-medium">
-                <Moon className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.85} />
-                Appearance
-              </span>
-              <span className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                <span>{themeLabel}</span>
-                <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleNotePinClick}
-              className="flex w-full min-h-[54px] items-center justify-between px-4 text-left hover:bg-[var(--bg-subtle)]/50 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3 text-sm font-medium">
-                <Lock className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.85} />
-                Note Lock
-              </span>
-              <span className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                <span>
-                  {!canUseNoteLock
-                    ? 'Premium'
-                    : noteLockMethod === 'fingerprint'
-                    ? biometryLabel
-                    : noteLockMethod === 'pin' && notePin
-                    ? '4-Digit PIN'
-                    : 'Off'}
-                </span>
-                <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setNotifOpen(true)}
-              className="flex w-full min-h-[54px] items-center justify-between px-4 text-left hover:bg-[var(--bg-subtle)]/50 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3 text-sm font-medium">
-                <Bell className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.85} />
-                Notification Preferences
-              </span>
-              <ChevronRight className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.75} />
-            </button>
-          </div>
-        </div>
-
-        {/* Storage */}
-        <div>
-          <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
-            Storage
+            Data &amp; Backup
           </h2>
           <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
             <button
               type="button"
               onClick={() => setBackupOpen(true)}
-              className="flex w-full min-h-[54px] items-center justify-between px-4 text-left hover:bg-[var(--bg-subtle)]/50 transition-colors cursor-pointer"
+              className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
             >
-              <span className="flex items-center gap-3 text-sm font-medium">
-                <Cloud className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.85} />
-                Backup & Sync
+              <span className="flex items-center gap-3.5 min-w-0 flex-1">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                  <Cloud className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                    Backup &amp; Sync
+                  </span>
+                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                    Google Drive &amp; ZIP export
+                  </span>
+                </span>
               </span>
-              <span className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+              <span className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-[var(--text-secondary)]">
                 <span>
                   {!canUseDriveBackup ? 'Premium' : !isGuest ? 'Google Drive' : 'Local'}
                 </span>
@@ -284,13 +187,22 @@ export function SettingsScreen() {
             <button
               type="button"
               onClick={handleOpenAutoBackupDialog}
-              className="flex w-full min-h-[54px] items-center justify-between px-4 text-left hover:bg-[var(--bg-subtle)]/50 transition-colors cursor-pointer"
+              className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
             >
-              <span className="flex items-center gap-3 text-sm font-medium">
-                <CalendarClock className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.85} />
-                Auto Backup Date
+              <span className="flex items-center gap-3.5 min-w-0 flex-1">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                  <CalendarClock className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                    Auto Backup
+                  </span>
+                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                    Scheduled cloud backup
+                  </span>
+                </span>
               </span>
-              <span className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+              <span className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-[var(--text-secondary)] tabular-nums">
                 <span>{autoBackupStatusLabel}</span>
                 <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
               </span>
@@ -299,13 +211,22 @@ export function SettingsScreen() {
             <button
               type="button"
               onClick={() => setTrashRetentionOpen(true)}
-              className="flex w-full min-h-[54px] items-center justify-between px-4 text-left hover:bg-[var(--bg-subtle)]/50 transition-colors cursor-pointer"
+              className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
             >
-              <span className="flex items-center gap-3 text-sm font-medium">
-                <Trash2 className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.85} />
-                Trash Auto-Delete
+              <span className="flex items-center gap-3.5 min-w-0 flex-1">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                  <Trash2 className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                    Trash Retention
+                  </span>
+                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                    Auto-delete deleted notes
+                  </span>
+                </span>
               </span>
-              <span className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+              <span className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-[var(--text-secondary)] tabular-nums">
                 <span>{formatTrashRetentionDuration(trashRetention, true)}</span>
                 <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
               </span>
@@ -319,17 +240,26 @@ export function SettingsScreen() {
             <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
               Premium
             </h2>
-            <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)]">
+            <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
               <button
                 type="button"
                 onClick={() => navigate('premium')}
-                className="flex w-full min-h-[54px] items-center justify-between px-4 text-left hover:bg-[var(--bg-subtle)]/50 transition-colors cursor-pointer"
+                className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
               >
-                <span className="flex items-center gap-3 text-sm font-medium">
-                  <Crown className="h-4 w-4 text-[var(--accent-primary)]" strokeWidth={1.9} />
-                  Subscription
+                <span className="flex items-center gap-3.5 min-w-0 flex-1">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    <Crown className="h-[18px] w-[18px]" strokeWidth={1.9} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                      Subscription
+                    </span>
+                    <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                      Manage plan &amp; pro features
+                    </span>
+                  </span>
                 </span>
-                <span className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
+                <span className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-[var(--text-secondary)]">
                   <span>{isPremium ? 'Premium' : 'Free'}</span>
                   <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
                 </span>
@@ -338,49 +268,73 @@ export function SettingsScreen() {
               <button
                 type="button"
                 onClick={() => setRestoreOpen(true)}
-                className="flex w-full min-h-[54px] items-center justify-between px-4 text-left hover:bg-[var(--bg-subtle)]/50 transition-colors cursor-pointer"
+                className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
               >
-                <span className="flex items-center gap-3 text-sm font-medium">
-                  <RotateCcw className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.85} />
-                  Restore Purchase
+                <span className="flex items-center gap-3.5 min-w-0 flex-1">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    <RotateCcw className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                      Restore Purchase
+                    </span>
+                    <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                      Verify existing transaction
+                    </span>
+                  </span>
                 </span>
-                <ChevronRight className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.75} />
+                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
               </button>
             </div>
           </div>
         )}
 
-        {/* Support */}
+        {/* App & Support */}
         <div>
           <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
-            Support
+            App &amp; Support
           </h2>
-          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)]">
+          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
             <button
               type="button"
               onClick={() => navigate('help')}
-              className="flex w-full min-h-[54px] items-center justify-between px-4 text-left hover:bg-[var(--bg-subtle)]/50 transition-colors cursor-pointer"
+              className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
             >
-              <span className="flex items-center gap-3 text-sm font-medium">
-                <HelpCircle className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.85} />
-                Help & Support
+              <span className="flex items-center gap-3.5 min-w-0 flex-1">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                  <HelpCircle className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                    Help &amp; Support
+                  </span>
+                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                    FAQ, privacy &amp; terms
+                  </span>
+                </span>
               </span>
-              <span className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]">
-                <span>FAQ, Privacy & Terms</span>
-                <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
-              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
             </button>
 
             <button
               type="button"
               onClick={() => navigate('about')}
-              className="flex w-full min-h-[54px] items-center justify-between px-4 text-left hover:bg-[var(--bg-subtle)]/50 transition-colors cursor-pointer"
+              className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
             >
-              <span className="flex items-center gap-3 text-sm font-medium">
-                <Info className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.85} />
-                About App
+              <span className="flex items-center gap-3.5 min-w-0 flex-1">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                  <Info className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                    About App
+                  </span>
+                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                    Updates &amp; app details
+                  </span>
+                </span>
               </span>
-              <ChevronRight className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.75} />
+              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
             </button>
           </div>
         </div>
@@ -390,189 +344,35 @@ export function SettingsScreen() {
             <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
               Admin
             </h2>
-            <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)]">
+            <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] overflow-hidden">
               <button
                 type="button"
                 onClick={() => navigate('admin')}
-                className="flex w-full min-h-[54px] items-center justify-between px-4 text-left hover:bg-[var(--bg-subtle)]/50 transition-colors cursor-pointer rounded-2xl"
+                className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
               >
-                <span className="flex items-center gap-3 text-sm font-medium">
-                  <ShieldCheck className="h-4 w-4 text-[var(--accent-primary)]" strokeWidth={1.9} />
-                  Admin Panel
+                <span className="flex items-center gap-3.5 min-w-0 flex-1">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    <ShieldCheck className="h-[18px] w-[18px]" strokeWidth={1.9} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                      Admin Panel
+                    </span>
+                    <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                      Controls, users &amp; announcements
+                    </span>
+                  </span>
                 </span>
-                <ChevronRight className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.75} />
+                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
               </button>
             </div>
           </div>
         )}
+
+        <p className="pt-2 pb-2 text-center text-xs text-[var(--text-secondary)] tabular-nums">
+          {APP_CONFIG.appName} · v{appVersion}
+        </p>
       </section>
-
-      <InfoSheetDialog
-        open={pinSheetOpen}
-        title="Note Lock"
-        onClose={() => setPinSheetOpen(false)}
-      >
-        <div className="space-y-3">
-          <p className="text-sm text-[var(--text-secondary)]">
-            Choose either {biometryLabel} Unlock or a 4-Digit PIN for your locked notes. You can switch anytime.
-          </p>
-
-          <button
-            type="button"
-            disabled={!biometricSupported || biometricBusy}
-            onClick={() => {
-              void handleSelectFingerprintOption();
-            }}
-            className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left transition-colors cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${
-              noteLockMethod === 'fingerprint'
-                ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]/50'
-                : 'border-[var(--divider)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)]/60'
-            }`}
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                <Fingerprint className="h-5 w-5" strokeWidth={1.9} />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold text-[var(--text-primary)]">
-                  {biometryLabel} Unlock
-                </span>
-                <span className="block text-xs text-[var(--text-secondary)] truncate">
-                  {biometricSupported
-                    ? 'Unlock notes using your phone sensor'
-                    : 'Available on mobile devices with fingerprint'}
-                </span>
-              </span>
-            </span>
-            {noteLockMethod === 'fingerprint' && (
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-primary)] text-white dark:text-[#171717]">
-                <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            disabled={biometricBusy}
-            onClick={() => {
-              setPinSheetOpen(false);
-              setPinDialogOpen(true);
-            }}
-            className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left transition-colors cursor-pointer disabled:opacity-60 ${
-              noteLockMethod === 'pin' && notePin
-                ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]/50'
-                : 'border-[var(--divider)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)]/60'
-            }`}
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                <KeyRound className="h-5 w-5" strokeWidth={1.9} />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold text-[var(--text-primary)]">
-                  4-Digit PIN
-                </span>
-                <span className="block text-xs text-[var(--text-secondary)] truncate">
-                  {noteLockMethod === 'pin' && notePin
-                    ? 'Active · Tap to change PIN'
-                    : 'Unlock notes with a 4-digit passcode'}
-                </span>
-              </span>
-            </span>
-            {noteLockMethod === 'pin' && notePin && (
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-primary)] text-white dark:text-[#171717]">
-                <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
-              </span>
-            )}
-          </button>
-
-          {noteLockMethod && (
-            <button
-              type="button"
-              onClick={() => {
-                disableNoteLock();
-                setPinSheetOpen(false);
-              }}
-              className="w-full min-h-[44px] rounded-xl bg-[#E45B5B]/10 text-sm font-semibold text-[#E45B5B] cursor-pointer"
-            >
-              Turn Off Lock & Unlock All Notes
-            </button>
-          )}
-        </div>
-      </InfoSheetDialog>
-
-      <PinDialog
-        open={pinDialogOpen}
-        mode="create"
-        onSuccess={(newPin) => setNotePin(newPin)}
-        onClose={() => setPinDialogOpen(false)}
-      />
-
-      <InfoSheetDialog
-        open={notifOpen}
-        title="Notification Preferences"
-        onClose={() => setNotifOpen(false)}
-      >
-        <div className="divide-y divide-[var(--divider)]">
-          {[
-            {
-              key: 'dailyReminder' as const,
-              title: 'Daily Writing Reminder',
-              desc: 'Gentle evening prompt to capture daily notes',
-              icon: AlarmClock,
-            },
-            {
-              key: 'weeklyDigest' as const,
-              title: 'Weekly Archive Summary',
-              desc: 'Recap of newly created and pinned notes',
-              icon: CalendarDays,
-            },
-            {
-              key: 'subtleSounds' as const,
-              title: 'Subtle Haptic Feedback',
-              desc: 'Soft tactile response on checklist completion',
-              icon: Vibrate,
-            },
-          ].map((item) => {
-            const Icon = item.icon;
-            const enabled = notifications[item.key];
-            return (
-              <div key={item.key} className="flex items-center justify-between gap-3.5 py-3.5">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
-                      enabled
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)]'
-                        : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <Icon className="h-4.5 w-4.5" strokeWidth={1.9} />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-[var(--text-primary)]">{item.title}</p>
-                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">{item.desc}</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={enabled}
-                  onClick={() => updateNotifications({ [item.key]: !enabled })}
-                  className={`relative h-7 w-12 shrink-0 rounded-full transition-colors cursor-pointer ${
-                    enabled ? 'bg-[var(--accent-primary)]' : 'bg-[var(--divider)]'
-                  }`}
-                >
-                  <span
-                    className={`absolute top-1 left-1 h-5 w-5 rounded-full bg-white transition-transform ${
-                      enabled ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </InfoSheetDialog>
 
       <InfoSheetDialog
         open={backupOpen}

@@ -1,34 +1,48 @@
 import React, { useMemo, useRef, useState, useEffect } from 'react';
 import {
+  AlarmClock,
   Archive,
+  Bell,
+  CalendarDays,
+  Check,
   CheckSquare,
   ChevronRight,
   FileText,
+  Fingerprint,
   FolderPlus,
+  KeyRound,
   Layers,
+  Lock,
   Megaphone,
   Menu,
+  Moon,
   Pin,
   Plus,
   Search,
   SquarePen,
   Trash2,
   User,
+  Vibrate,
   X,
 } from 'lucide-react';
 import { useBulkSelection } from '../components/BulkActionBar';
-import { FolderNameDialog } from '../components/ConfirmDialog';
+import { FolderNameDialog, InfoSheetDialog } from '../components/ConfirmDialog';
 import { NavigationShell } from '../components/NavigationShell';
 import { NoteCard } from '../components/NoteCard';
+import { PinDialog } from '../components/PinDialog';
 import { APP_CONFIG } from '../config/appConfig';
 import { useBackHandler, useNotes } from '../context/NotesContext';
 import { CV_GENERATION_FOLDER_ID } from '../data/initialData';
+import { verifyBiometricIdentity } from '../utils/biometricHelper';
 
 const DISMISSED_BANNER_KEY = 'notes_dismissed_announcement_at';
 
 export function NotesHomeScreen() {
   const {
     activeNotes,
+    pinnedNotes,
+    archivedNotes,
+    trashedNotes,
     folders,
     navigate,
     getFolderById,
@@ -41,9 +55,26 @@ export function NotesHomeScreen() {
     canViewSubscriptionPage,
     appControlsConfig,
     account,
+    theme,
+    palette,
+    canUseNoteLock,
+    notePin,
+    setNotePin,
+    noteLockMethod,
+    enableFingerprintLock,
+    disableNoteLock,
+    biometricSupported,
+    biometryLabel,
+    notifications,
+    updateNotifications,
+    showToast,
   } = useNotes();
   const [selectedFilter, setSelectedFilter] = useState<string>('all');
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [pinDialogOpen, setPinDialogOpen] = useState(false);
+  const [pinSheetOpen, setPinSheetOpen] = useState(false);
+  const [biometricBusy, setBiometricBusy] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
@@ -71,6 +102,46 @@ export function NotesHomeScreen() {
   useEffect(() => {
     setAvatarError(false);
   }, [account.photoUrl]);
+
+  const themeLabel =
+    theme !== 'system' && palette === 'classic-warm'
+      ? 'Classic Warm'
+      : theme !== 'system' && palette === 'midnight-luxury'
+      ? 'Midnight Luxury'
+      : theme !== 'system' && palette === 'botanical-sage'
+      ? 'Botanical Sage'
+      : 'System';
+
+  const handleNotePinClick = () => {
+    if (!canUseNoteLock) {
+      requestUpgrade(`Secure Note Lock is a ${APP_CONFIG.premiumName} feature.`);
+      return;
+    }
+    setPinSheetOpen(true);
+  };
+
+  const handleSelectFingerprintOption = async () => {
+    if (noteLockMethod === 'fingerprint' || biometricBusy) return;
+    if (!biometricSupported) {
+      showToast(`${biometryLabel} is not available on this device`, 'danger');
+      return;
+    }
+    setBiometricBusy(true);
+    try {
+      const res = await verifyBiometricIdentity({
+        title: `Enable ${biometryLabel} Unlock`,
+        subtitle: 'Confirm your identity',
+        reason: `Verify ${biometryLabel.toLowerCase()} to use it as your note lock`,
+      });
+      if (res.verified) {
+        enableFingerprintLock();
+      } else if (!res.cancelled && res.errorMessage) {
+        showToast(res.errorMessage, 'danger');
+      }
+    } finally {
+      setBiometricBusy(false);
+    }
+  };
 
   const announcement = appControlsConfig.announcement;
   const hasBannerText = Boolean(announcement.title || announcement.message);
@@ -594,26 +665,34 @@ export function NotesHomeScreen() {
         aria-modal="true"
         aria-label="Notes menu drawer"
         aria-hidden={!drawerOpen}
-        className={`fixed inset-y-0 left-0 z-50 w-[272px] max-w-[82vw] bg-[var(--bg-card)] border-r border-[var(--card-border)] flex flex-col pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] lg:hidden ${
+        className={`fixed inset-y-0 left-0 z-50 w-[292px] max-w-[84vw] bg-[var(--bg-canvas)] border-r border-[var(--card-border)] flex flex-col pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] lg:hidden ${
           drawerOpen ? 'translate-x-0' : '-translate-x-full pointer-events-none'
         }`}
       >
-        <div className="flex items-center justify-between px-4 pb-3 border-b border-[var(--divider)]">
-          <span className="text-base font-bold tracking-tight text-[var(--text-primary)]">
-            Menu
-          </span>
+        <div className="flex items-center justify-between gap-2 px-4 pb-3 border-b border-[var(--divider)]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/assets/app-logo.png"
+              alt={APP_CONFIG.appName}
+              referrerPolicy="no-referrer"
+              className="h-8 w-8 object-contain shrink-0"
+            />
+            <span className="text-base font-bold tracking-tight text-[var(--text-primary)] truncate">
+              {APP_CONFIG.appName}
+            </span>
+          </div>
           <button
             type="button"
             tabIndex={drawerOpen ? 0 : -1}
             onClick={() => setDrawerOpen(false)}
             aria-label="Close menu drawer"
-            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer shrink-0"
           >
             <X className="h-5 w-5" strokeWidth={1.9} />
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1" aria-label="Drawer navigation">
+        <nav className="flex-1 overflow-y-auto px-4 py-4 space-y-5" aria-label="Drawer navigation">
           {filteredNotes.length > 0 && (
             <button
               type="button"
@@ -622,68 +701,371 @@ export function NotesHomeScreen() {
                 setDrawerOpen(false);
                 bulk.enterSelectionMode();
               }}
-              className="flex w-full min-h-[48px] items-center gap-3 rounded-xl px-3.5 text-[15px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap"
+              className="flex w-full min-h-[54px] items-center justify-between gap-3 rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] px-3.5 py-2.5 text-left hover:border-[var(--accent-primary)]/60 active:scale-[0.99] transition-all cursor-pointer"
             >
-              <CheckSquare className="h-4.5 w-4.5 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
-              <span>Select Notes</span>
+              <span className="flex items-center gap-3 min-w-0">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                  <CheckSquare className="h-4 w-4" strokeWidth={1.9} />
+                </span>
+                <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
+                  Select Notes
+                </span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
             </button>
           )}
 
-          <button
-            type="button"
-            tabIndex={drawerOpen ? 0 : -1}
-            onClick={() => {
-              setDrawerOpen(false);
-              navigate('all-notes');
-            }}
-            className="flex w-full min-h-[48px] items-center gap-3 rounded-xl px-3.5 text-[15px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap"
-          >
-            <Layers className="h-4.5 w-4.5 text-[var(--text-secondary)] shrink-0" strokeWidth={1.85} />
-            <span>All Notes</span>
-          </button>
+          <div>
+            <p className="px-1 mb-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+              Library
+            </p>
+            <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
+              <button
+                type="button"
+                tabIndex={drawerOpen ? 0 : -1}
+                onClick={() => {
+                  setDrawerOpen(false);
+                  navigate('all-notes');
+                }}
+                className="flex w-full min-h-[54px] items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    <Layers className="h-4 w-4" strokeWidth={1.85} />
+                  </span>
+                  <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
+                    All Notes
+                  </span>
+                </span>
+                <span className="text-xs font-medium text-[var(--text-secondary)] tabular-nums shrink-0">
+                  {activeNotes.length}
+                </span>
+              </button>
 
-          <button
-            type="button"
-            tabIndex={drawerOpen ? 0 : -1}
-            onClick={() => {
-              setDrawerOpen(false);
-              navigate('pinned-notes');
-            }}
-            className="flex w-full min-h-[48px] items-center gap-3 rounded-xl px-3.5 text-[15px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap"
-          >
-            <Pin className="h-4.5 w-4.5 text-[var(--accent-primary)] shrink-0" strokeWidth={1.85} />
-            <span>Pinned Notes</span>
-          </button>
+              <button
+                type="button"
+                tabIndex={drawerOpen ? 0 : -1}
+                onClick={() => {
+                  setDrawerOpen(false);
+                  navigate('pinned-notes');
+                }}
+                className="flex w-full min-h-[54px] items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    <Pin className="h-4 w-4" strokeWidth={1.85} />
+                  </span>
+                  <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
+                    Pinned Notes
+                  </span>
+                </span>
+                <span className="text-xs font-medium text-[var(--text-secondary)] tabular-nums shrink-0">
+                  {pinnedNotes.length}
+                </span>
+              </button>
 
-          <button
-            type="button"
-            tabIndex={drawerOpen ? 0 : -1}
-            onClick={() => {
-              setDrawerOpen(false);
-              navigate('archive');
-            }}
-            className="flex w-full min-h-[48px] items-center gap-3 rounded-xl px-3.5 text-[15px] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap"
-          >
-            <Archive className="h-4.5 w-4.5 text-[var(--text-secondary)] shrink-0" strokeWidth={1.85} />
-            <span>Archived Notes</span>
-          </button>
+              <button
+                type="button"
+                tabIndex={drawerOpen ? 0 : -1}
+                onClick={() => {
+                  setDrawerOpen(false);
+                  navigate('archive');
+                }}
+                className="flex w-full min-h-[54px] items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
+                    <Archive className="h-4 w-4" strokeWidth={1.85} />
+                  </span>
+                  <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
+                    Archived Notes
+                  </span>
+                </span>
+                <span className="text-xs font-medium text-[var(--text-secondary)] tabular-nums shrink-0">
+                  {archivedNotes.length}
+                </span>
+              </button>
 
-          <div className="my-2 border-t border-[var(--divider)]" />
+              <button
+                type="button"
+                tabIndex={drawerOpen ? 0 : -1}
+                onClick={() => {
+                  setDrawerOpen(false);
+                  navigate('trash');
+                }}
+                className="flex w-full min-h-[54px] items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-3 min-w-0">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#E45B5B]/12 text-[#E45B5B]">
+                    <Trash2 className="h-4 w-4" strokeWidth={1.85} />
+                  </span>
+                  <span className="text-[14px] font-semibold text-[#E45B5B] truncate">
+                    Trash
+                  </span>
+                </span>
+                <span className="text-xs font-medium text-[var(--text-secondary)] tabular-nums shrink-0">
+                  {trashedNotes.length}
+                </span>
+              </button>
+            </div>
+          </div>
 
-          <button
-            type="button"
-            tabIndex={drawerOpen ? 0 : -1}
-            onClick={() => {
-              setDrawerOpen(false);
-              navigate('trash');
-            }}
-            className="flex w-full min-h-[48px] items-center gap-3 rounded-xl px-3.5 text-[15px] font-medium text-[#E45B5B] hover:bg-[var(--bg-subtle)] active:scale-[0.99] transition-all cursor-pointer whitespace-nowrap"
-          >
-            <Trash2 className="h-4.5 w-4.5 shrink-0" strokeWidth={1.85} />
-            <span>Trash</span>
-          </button>
+          <div>
+            <p className="px-1 mb-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+              General
+            </p>
+            <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
+              <button
+                type="button"
+                tabIndex={drawerOpen ? 0 : -1}
+                onClick={() => {
+                  setDrawerOpen(false);
+                  navigate('appearance');
+                }}
+                className="flex w-full min-h-[58px] items-center justify-between gap-2.5 px-3.5 py-2.5 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-3 min-w-0 flex-1">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    <Moon className="h-4 w-4" strokeWidth={1.85} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                      Appearance
+                    </span>
+                    <span className="block text-[11.5px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                      {themeLabel}
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
+              </button>
+
+              <button
+                type="button"
+                tabIndex={drawerOpen ? 0 : -1}
+                onClick={() => {
+                  setDrawerOpen(false);
+                  handleNotePinClick();
+                }}
+                className="flex w-full min-h-[58px] items-center justify-between gap-2.5 px-3.5 py-2.5 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-3 min-w-0 flex-1">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    <Lock className="h-4 w-4" strokeWidth={1.85} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                      Note Lock
+                    </span>
+                    <span className="block text-[11.5px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                      {!canUseNoteLock
+                        ? 'Premium'
+                        : noteLockMethod === 'fingerprint'
+                        ? biometryLabel
+                        : noteLockMethod === 'pin' && notePin
+                        ? '4-Digit PIN'
+                        : 'Off'}
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
+              </button>
+
+              <button
+                type="button"
+                tabIndex={drawerOpen ? 0 : -1}
+                onClick={() => {
+                  setDrawerOpen(false);
+                  setNotifOpen(true);
+                }}
+                className="flex w-full min-h-[58px] items-center justify-between gap-2.5 px-3.5 py-2.5 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-3 min-w-0 flex-1">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    <Bell className="h-4 w-4" strokeWidth={1.85} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                      Notifications
+                    </span>
+                    <span className="block text-[11.5px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                      Reminders &amp; haptics
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
+              </button>
+            </div>
+          </div>
         </nav>
       </aside>
+
+      <InfoSheetDialog
+        open={pinSheetOpen}
+        title="Note Lock"
+        onClose={() => setPinSheetOpen(false)}
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-[var(--text-secondary)]">
+            Choose either {biometryLabel} Unlock or a 4-Digit PIN for your locked notes. You can switch anytime.
+          </p>
+
+          <button
+            type="button"
+            disabled={!biometricSupported || biometricBusy}
+            onClick={() => {
+              void handleSelectFingerprintOption();
+            }}
+            className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left transition-colors cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${
+              noteLockMethod === 'fingerprint'
+                ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]/50'
+                : 'border-[var(--divider)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)]/60'
+            }`}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                <Fingerprint className="h-5 w-5" strokeWidth={1.9} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-[var(--text-primary)]">
+                  {biometryLabel} Unlock
+                </span>
+                <span className="block text-xs text-[var(--text-secondary)] truncate">
+                  {biometricSupported
+                    ? 'Unlock notes using your phone sensor'
+                    : 'Available on mobile devices with fingerprint'}
+                </span>
+              </span>
+            </span>
+            {noteLockMethod === 'fingerprint' && (
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-primary)] text-white dark:text-[#171717]">
+                <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            disabled={biometricBusy}
+            onClick={() => {
+              setPinSheetOpen(false);
+              setPinDialogOpen(true);
+            }}
+            className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left transition-colors cursor-pointer disabled:opacity-60 ${
+              noteLockMethod === 'pin' && notePin
+                ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]/50'
+                : 'border-[var(--divider)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)]/60'
+            }`}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                <KeyRound className="h-5 w-5" strokeWidth={1.9} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-[var(--text-primary)]">
+                  4-Digit PIN
+                </span>
+                <span className="block text-xs text-[var(--text-secondary)] truncate">
+                  {noteLockMethod === 'pin' && notePin
+                    ? 'Active · Tap to change PIN'
+                    : 'Unlock notes with a 4-digit passcode'}
+                </span>
+              </span>
+            </span>
+            {noteLockMethod === 'pin' && notePin && (
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-primary)] text-white dark:text-[#171717]">
+                <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+              </span>
+            )}
+          </button>
+
+          {noteLockMethod && (
+            <button
+              type="button"
+              onClick={() => {
+                disableNoteLock();
+                setPinSheetOpen(false);
+              }}
+              className="w-full min-h-[44px] rounded-xl bg-[#E45B5B]/10 text-sm font-semibold text-[#E45B5B] cursor-pointer"
+            >
+              Turn Off Lock & Unlock All Notes
+            </button>
+          )}
+        </div>
+      </InfoSheetDialog>
+
+      <PinDialog
+        open={pinDialogOpen}
+        mode="create"
+        onSuccess={(newPin) => setNotePin(newPin)}
+        onClose={() => setPinDialogOpen(false)}
+      />
+
+      <InfoSheetDialog
+        open={notifOpen}
+        title="Notification Preferences"
+        onClose={() => setNotifOpen(false)}
+      >
+        <div className="divide-y divide-[var(--divider)]">
+          {[
+            {
+              key: 'dailyReminder' as const,
+              title: 'Daily Writing Reminder',
+              desc: 'Gentle evening prompt to capture daily notes',
+              icon: AlarmClock,
+            },
+            {
+              key: 'weeklyDigest' as const,
+              title: 'Weekly Archive Summary',
+              desc: 'Recap of newly created and pinned notes',
+              icon: CalendarDays,
+            },
+            {
+              key: 'subtleSounds' as const,
+              title: 'Subtle Haptic Feedback',
+              desc: 'Soft tactile response on checklist completion',
+              icon: Vibrate,
+            },
+          ].map((item) => {
+            const Icon = item.icon;
+            const enabled = notifications[item.key];
+            return (
+              <div key={item.key} className="flex items-center justify-between gap-3.5 py-3.5">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                      enabled
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)]'
+                        : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    <Icon className="h-4.5 w-4.5" strokeWidth={1.9} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-[var(--text-primary)]">{item.title}</p>
+                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">{item.desc}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={enabled}
+                  onClick={() => updateNotifications({ [item.key]: !enabled })}
+                  className={`relative h-7 w-12 shrink-0 rounded-full transition-colors cursor-pointer ${
+                    enabled ? 'bg-[var(--accent-primary)]' : 'bg-[var(--divider)]'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-1 left-1 h-5 w-5 rounded-full bg-white transition-transform ${
+                      enabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </InfoSheetDialog>
 
       <FolderNameDialog
         open={newFolderOpen}

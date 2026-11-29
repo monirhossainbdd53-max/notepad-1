@@ -35,6 +35,7 @@ export const TEXT_TOOLS_CATALOG: TextToolMeta[] = [
   { id: 'checklist', label: 'Checklist', upgradeTitle: 'Interactive checklists', defaultEnabled: true, defaultPremium: true },
   { id: 'code_block', label: 'Code Block', upgradeTitle: 'Code blocks', defaultEnabled: true, defaultPremium: true },
   { id: 'ocr_scan', label: 'Scan Text (OCR)', upgradeTitle: 'Image to Text (OCR)', defaultEnabled: true, defaultPremium: true },
+  { id: 'ai_enhance', label: 'AI Enhance', upgradeTitle: 'AI Enhance', defaultEnabled: true, defaultPremium: false },
 ];
 
 export function buildDefaultToolsMap(): Record<TextToolId, TextToolRule> {

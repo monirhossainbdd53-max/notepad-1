@@ -92,6 +92,8 @@ async function main() {
         notification: {
           channel_id: 'notes_app_updates',
           tag: 'app_update',
+          icon: 'ic_stat_notification',
+          color: '#D6AD3A',
         },
       },
       data: {

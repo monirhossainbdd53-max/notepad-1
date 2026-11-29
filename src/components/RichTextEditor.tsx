@@ -23,7 +23,9 @@ import {
   Plus,
   Quote,
   Redo2,
+  RotateCcw,
   ScanText,
+  Sparkles,
   Strikethrough,
   Table2,
   Trash2,
@@ -35,6 +37,7 @@ import { Capacitor } from '@capacitor/core';
 import { SpeechRecognition as NativeSpeechRecognition } from '@capacitor-community/speech-recognition';
 import { APP_CONFIG } from '../config/appConfig';
 import { useBackHandler, useNotes } from '../context/NotesContext';
+import { AiEnhanceMode, AiEnhanceResult, enhanceNoteWithAi } from '../services/aiEnhanceService';
 import { scanTextFromImageFile } from '../services/ocrService';
 import { TEXT_TOOLS_CATALOG, TextToolMeta } from '../services/textToolsService';
 import { EditorCursorTarget, TextToolId } from '../types/notes';
@@ -238,6 +241,13 @@ export function RichTextEditor({
   const colorRangeRef = useRef<Range | null>(null);
   const [ocrSheetOpen, setOcrSheetOpen] = useState(false);
   const [ocrScanning, setOcrScanning] = useState(false);
+  const [aiEnhanceOpen, setAiEnhanceOpen] = useState(false);
+  const [aiEnhancing, setAiEnhancing] = useState(false);
+  const [aiEnhanceError, setAiEnhanceError] = useState<string | null>(null);
+  const [aiEnhanceResult, setAiEnhanceResult] = useState<AiEnhanceResult | null>(null);
+  const [applySuggestedTitle, setApplySuggestedTitle] = useState(true);
+  const aiPreviewRef = useRef<HTMLDivElement>(null);
+  const aiRequestSeqRef = useRef(0);
   const [sizeSliderOpen, setSizeSliderOpen] = useState(false);
   const [activeFontSize, setActiveFontSize] = useState(18);
   const activeSizeGroupRef = useRef<string | null>(null);
@@ -1089,6 +1099,100 @@ export function RichTextEditor({
       );
     } finally {
       setOcrScanning(false);
+    }
+  };
+
+  useBackHandler(aiEnhanceOpen, () => {
+    if (!aiEnhancing) {
+      setAiEnhanceOpen(false);
+    }
+  });
+
+  useEffect(() => {
+    const container = aiPreviewRef.current;
+    if (!container) return;
+    container.replaceChildren();
+    if (!aiEnhanceResult?.formattedHtml) return;
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(`<div>${aiEnhanceResult.formattedHtml}</div>`, 'text/html');
+    const root = doc.body.firstElementChild;
+    if (!root) return;
+    Array.from(root.childNodes).forEach((node) => {
+      container.appendChild(document.importNode(node, true));
+    });
+  }, [aiEnhanceResult, aiEnhanceOpen]);
+
+  const runAiEnhance = async () => {
+    const editorHtml = editorRef.current?.innerHTML ?? content;
+    const seq = ++aiRequestSeqRef.current;
+    setAiEnhancing(true);
+    setAiEnhanceError(null);
+    setAiEnhanceResult(null);
+
+    try {
+      const result = await enhanceNoteWithAi({
+        title,
+        contentHtml: editorHtml,
+      });
+      if (aiRequestSeqRef.current !== seq) return;
+      setAiEnhanceResult(result);
+      setApplySuggestedTitle(!title.trim() && Boolean(result.suggestedTitle));
+    } catch (err) {
+      if (aiRequestSeqRef.current !== seq) return;
+      setAiEnhanceError(
+        err instanceof Error ? err.message : 'Could not enhance this note. Please try again.'
+      );
+    } finally {
+      if (aiRequestSeqRef.current === seq) {
+        setAiEnhancing(false);
+      }
+    }
+  };
+
+  const handleOpenAiEnhance = () => {
+    const editor = editorRef.current;
+    const rawHtml = editor?.innerHTML ?? content;
+    const plainCheck = rawHtml.replace(/<[^>]*>/g, '').trim();
+    if (!plainCheck) {
+      showToast('Write some notes first to enhance with AI');
+      return;
+    }
+    saveSelection();
+    setInsertMenuOpen(false);
+    setColorBarOpen(false);
+    setSizeSliderOpen(false);
+    setTranslateOpen(false);
+    setAiEnhanceOpen(true);
+    void runAiEnhance();
+  };
+
+  const handleApplyAiEnhance = () => {
+    const editor = editorRef.current;
+    if (!editor || !aiEnhanceResult) return;
+
+    editor.focus();
+    editor.innerHTML = aiEnhanceResult.formattedHtml;
+    if (applySuggestedTitle && !title.trim() && aiEnhanceResult.suggestedTitle) {
+      onChangeTitle(aiEnhanceResult.suggestedTitle);
+    }
+    emitChange();
+    placeCaretAtEnd(editor);
+    saveSelection();
+    setAiEnhanceOpen(false);
+    setAiEnhanceResult(null);
+    showToast('Note organized with AI Enhance');
+  };
+
+  const getAiModeLabel = (mode: AiEnhanceMode): string => {
+    switch (mode) {
+      case 'story':
+        return 'Story & Writing';
+      case 'calculation':
+        return 'Calculation & Hisab';
+      case 'mixed':
+        return 'Mixed Notes';
+      default:
+        return 'Clean Structure';
     }
   };
 
@@ -2003,7 +2107,8 @@ export function RichTextEditor({
     tableModalOpen ||
     linkModalOpen ||
     sketchOpen ||
-    ocrSheetOpen;
+    ocrSheetOpen ||
+    aiEnhanceOpen;
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
@@ -2515,7 +2620,8 @@ export function RichTextEditor({
               isFreeTool('take_photo') ||
               isFreeTool('ocr_scan') ||
               isFreeTool('voice_typing') ||
-              isFreeTool('translate');
+              isFreeTool('translate') ||
+              isFreeTool('ai_enhance');
 
             const premiumMenuTools = TEXT_TOOLS_CATALOG.filter(
               (t) => isToolEnabled(t.id) && isToolPremium(t.id)
@@ -2556,6 +2662,8 @@ export function RichTextEditor({
                   return <Camera className={cls} strokeWidth={2} />;
                 case 'ocr_scan':
                   return <ScanText className={cls} strokeWidth={2} />;
+                case 'ai_enhance':
+                  return <Sparkles className={inMenu ? 'h-4 w-4 text-[var(--accent-primary)] shrink-0' : 'h-4 w-4'} strokeWidth={2} />;
                 case 'voice_typing':
                   return isListening ? (
                     <MicOff className="h-4 w-4 text-[#E45B5B] shrink-0" strokeWidth={2} />
@@ -2630,6 +2738,9 @@ export function RichTextEditor({
                     break;
                   case 'ocr_scan':
                     handleOpenOcrScanner();
+                    break;
+                  case 'ai_enhance':
+                    handleOpenAiEnhance();
                     break;
                   case 'voice_typing':
                     void handleToggleVoice();
@@ -3047,6 +3158,25 @@ export function RichTextEditor({
                       <Languages className="h-4 w-4" strokeWidth={2} />
                     </button>
                   )}
+
+                  {isFreeTool('ai_enhance') && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        saveSelection();
+                      }}
+                      onTouchStart={() => saveSelection()}
+                      onClick={() =>
+                        runToolAction('ai_enhance', 'AI Enhance', handleOpenAiEnhance)
+                      }
+                      aria-label="AI Enhance"
+                      title="AI Enhance"
+                      className={toolbarBtnClass(aiEnhanceOpen)}
+                    >
+                      <Sparkles className="h-4 w-4 text-[var(--accent-primary)]" strokeWidth={2} />
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
@@ -3078,6 +3208,7 @@ export function RichTextEditor({
                               meta.id === 'add_image' ||
                               meta.id === 'take_photo' ||
                               meta.id === 'ocr_scan' ||
+                              meta.id === 'ai_enhance' ||
                               meta.id === 'voice_typing';
 
                             return (
@@ -3362,6 +3493,146 @@ export function RichTextEditor({
                 </button>
               </div>
             )}
+          </div>
+        </div>
+      )}
+      {/* AI Enhance Sheet */}
+      {aiEnhanceOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => {
+            if (!aiEnhancing) setAiEnhanceOpen(false);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 space-y-4 max-h-[88dvh] flex flex-col"
+          >
+            <div className="mx-auto mb-0.5 h-1 w-10 rounded-full bg-[var(--divider)] sm:hidden shrink-0" />
+
+            <div className="flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                  <Sparkles className="h-4.5 w-4.5" strokeWidth={2} />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-[var(--text-primary)] leading-tight">
+                    AI Enhance
+                  </h3>
+                  <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">
+                    {aiEnhancing
+                      ? 'Scanning your page…'
+                      : aiEnhanceResult
+                      ? getAiModeLabel(aiEnhanceResult.detectedType)
+                      : 'Organize writing & calculations'}
+                  </p>
+                </div>
+              </div>
+
+              {!aiEnhancing && (
+                <button
+                  type="button"
+                  onClick={() => setAiEnhanceOpen(false)}
+                  aria-label="Close"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            {aiEnhancing ? (
+              <div className="py-10 flex flex-col items-center text-center gap-3">
+                <Loader2 className="h-7 w-7 animate-spin text-[var(--accent-primary)]" />
+                <div className="space-y-1">
+                  <p className="text-sm font-semibold text-[var(--text-primary)]">
+                    Scanning & organizing your note…
+                  </p>
+                  <p className="text-xs text-[var(--text-secondary)] max-w-xs">
+                    Keeping your own style, language, and details intact.
+                  </p>
+                </div>
+              </div>
+            ) : aiEnhanceError ? (
+              <div className="py-4 space-y-4">
+                <p className="rounded-2xl bg-[#E45B5B]/10 border border-[#E45B5B]/25 px-4 py-3 text-sm text-[#E45B5B]">
+                  {aiEnhanceError}
+                </p>
+                <div className="flex gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setAiEnhanceOpen(false)}
+                    className="flex-1 min-h-[44px] rounded-full bg-[var(--bg-subtle)] text-sm font-semibold text-[var(--text-primary)] cursor-pointer"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void runAiEnhance()}
+                    className="flex-1 min-h-[44px] rounded-full bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] cursor-pointer"
+                  >
+                    Try Again
+                  </button>
+                </div>
+              </div>
+            ) : aiEnhanceResult ? (
+              <>
+                {aiEnhanceResult.summary && (
+                  <p className="text-xs text-[var(--text-secondary)] leading-relaxed shrink-0">
+                    {aiEnhanceResult.summary}
+                  </p>
+                )}
+
+                <div className="min-h-0 flex-1 overflow-y-auto rounded-2xl bg-[var(--bg-canvas)] border border-[var(--divider)] p-4">
+                  <div
+                    ref={aiPreviewRef}
+                    className="note-content note-readonly text-[var(--text-primary)]"
+                  />
+                </div>
+
+                {!title.trim() && aiEnhanceResult.suggestedTitle && (
+                  <label className="flex items-center gap-2.5 rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 py-2.5 text-xs text-[var(--text-primary)] cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={applySuggestedTitle}
+                      onChange={(e) => setApplySuggestedTitle(e.target.checked)}
+                      className="h-4 w-4 accent-[var(--accent-primary)] rounded cursor-pointer"
+                    />
+                    <span className="min-w-0 truncate">
+                      Add title: <strong className="font-semibold">{aiEnhanceResult.suggestedTitle}</strong>
+                    </span>
+                  </label>
+                )}
+
+                <div className="pt-1 flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void runAiEnhance()}
+                    aria-label="Re-run AI Enhance"
+                    title="Re-run"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--bg-subtle)] text-[var(--text-primary)] hover:opacity-85 cursor-pointer"
+                  >
+                    <RotateCcw className="h-4 w-4" strokeWidth={2} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAiEnhanceOpen(false)}
+                    className="flex-1 min-h-[44px] rounded-full bg-[var(--bg-subtle)] text-sm font-semibold text-[var(--text-primary)] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleApplyAiEnhance}
+                    className="flex-1 min-h-[44px] rounded-full bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] cursor-pointer"
+                  >
+                    Apply
+                  </button>
+                </div>
+              </>
+            ) : null}
           </div>
         </div>
       )}

@@ -93,6 +93,8 @@ export async function syncLocalNotifications(
           title: 'Daily Writing Reminder',
           body: `Take a quiet moment to jot down today’s thoughts in ${APP_CONFIG.appName}.`,
           channelId: CHANNEL_ID,
+          smallIcon: 'ic_stat_notification',
+          iconColor: '#D6AD3A',
           isExactNotification: false,
           schedule: {
             on: { hour: 20, minute: 0 },
@@ -107,6 +109,8 @@ export async function syncLocalNotifications(
           title: 'Weekly Notes Recap',
           body: 'Review and organize your pinned and recent notes for the week.',
           channelId: CHANNEL_ID,
+          smallIcon: 'ic_stat_notification',
+          iconColor: '#D6AD3A',
           isExactNotification: false,
           schedule: {
             on: { weekday: 1, hour: 19, minute: 0 },
@@ -180,6 +184,8 @@ export async function notifyAppUpdateStatusBar(
           title: `${APP_CONFIG.appName} Update Available (v${latestVersion})`,
           body: 'A new APK version is ready to download. Tap to update.',
           channelId: UPDATE_CHANNEL_ID,
+          smallIcon: 'ic_stat_notification',
+          iconColor: '#D6AD3A',
           foreground: true,
           isExactNotification: false,
           extra: {
