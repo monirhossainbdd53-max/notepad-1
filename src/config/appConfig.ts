@@ -27,18 +27,18 @@ const envAdmin =
     : '';
 
 export const APP_CONFIG: AppBrandingConfig = {
-  appName: (rawConfig.appName || 'Notes').trim(),
+  appName: (rawConfig.appName || 'Note').trim(),
   appTagline: (rawConfig.appTagline || 'Capture your thoughts').trim(),
   appDescription: (
     rawConfig.appDescription || 'A minimal, distraction-free notes and folder workspace.'
   ).trim(),
-  premiumName: (rawConfig.premiumName || 'Notes Premium').trim(),
-  supportSenderName: (rawConfig.supportSenderName || 'Notes Support').trim(),
+  premiumName: (rawConfig.premiumName || 'Note Pro').trim(),
+  supportSenderName: (rawConfig.supportSenderName || 'Note Support').trim(),
   adminEmail: (envAdmin || rawConfig.adminEmail || '').trim().toLowerCase(),
   officialSpaceUrl: (rawConfig.officialSpaceUrl || 'https://example.com').trim(),
-  backupFileName: (rawConfig.backupFileName || 'notes-app-backup.json').trim(),
+  backupFileName: (rawConfig.backupFileName || 'note-backup.json').trim(),
   androidPackageId: (rawConfig.androidPackageId || 'com.example.notes').trim(),
-  apkOutputName: (rawConfig.apkOutputName || 'Notes.apk').trim(),
+  apkOutputName: (rawConfig.apkOutputName || 'Note.apk').trim(),
   fcmUpdateTopic: (rawConfig.fcmUpdateTopic || 'app_updates').trim(),
   pricing: {
     monthlyBdt: rawConfig.pricing?.monthlyBdt || '590.00',

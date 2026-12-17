@@ -2,6 +2,7 @@ import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { jsPDF } from 'jspdf';
+import { ensureDriveAccessToken, uploadFileToGoogleDrive } from './googleAuthDrive';
 import { CvData } from '../types/notes';
 
 export const CV_DRAFT_STORAGE_KEY = 'notes_cv_generator_draft_v1';
@@ -979,11 +980,30 @@ export async function renderCvToPdfBytes(data: CvData): Promise<Uint8Array> {
 }
 
 export async function generateAndDownloadCvPdf(
-  data: CvData
-): Promise<{ fileName: string; mode: 'shared' | 'downloaded'; savedToDocuments: boolean }> {
+  data: CvData,
+  options?: { destination?: 'device' | 'drive' }
+): Promise<{
+  fileName: string;
+  mode: 'shared' | 'saved' | 'downloaded' | 'drive';
+  savedToDocuments: boolean;
+}> {
+  if (options?.destination === 'drive') {
+    await ensureDriveAccessToken();
+  }
+
   const baseName = sanitizeFileName(data.fullName, 'Curriculum_Vitae');
   const fileName = `${baseName}_CV.pdf`;
   const pdfBytes = await renderCvToPdfBytes(data);
+
+  if (options?.destination === 'drive') {
+    await uploadFileToGoogleDrive({
+      fileName,
+      mimeType: 'application/pdf',
+      data: pdfBytes,
+      folderName: 'Note',
+    });
+    return { fileName, mode: 'drive', savedToDocuments: false };
+  }
 
   if (Capacitor.isNativePlatform()) {
     const base64Data = uint8ArrayToBase64(pdfBytes);
@@ -991,14 +1011,18 @@ export async function generateAndDownloadCvPdf(
     let savedToDocuments = false;
     try {
       await Filesystem.writeFile({
-        path: `Notes/${fileName}`,
+        path: `Note/${fileName}`,
         data: base64Data,
         directory: Directory.Documents,
         recursive: true,
       });
       savedToDocuments = true;
     } catch {
-      // Cache + Share works across Android versions
+      // Cache + Share fallback across Android versions
+    }
+
+    if (savedToDocuments) {
+      return { fileName, mode: 'saved', savedToDocuments: true };
     }
 
     const cached = await Filesystem.writeFile({
@@ -1011,10 +1035,10 @@ export async function generateAndDownloadCvPdf(
     await Share.share({
       title: `${data.fullName.trim() || 'Curriculum Vitae'} CV`,
       files: [cached.uri],
-      dialogTitle: `Save or share ${fileName}`,
+      dialogTitle: `Save ${fileName}`,
     });
 
-    return { fileName, mode: 'shared', savedToDocuments };
+    return { fileName, mode: 'shared', savedToDocuments: false };
   }
 
   const copy = new Uint8Array(pdfBytes.byteLength);

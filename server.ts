@@ -942,7 +942,7 @@ async function startServer() {
       });
 
       const systemInstruction = [
-        'You are the AI Enhance assistant inside Smart Note Pro.',
+        'You are the AI Enhance assistant inside Note.',
         'Your job is to scan the user’s raw note (which may be a long messy story, essay, journal, or a messy calculation / expense / market / debt / hisab list) and organize it beautifully IN THE USER’S OWN VOICE, STYLE, AND EXACT LANGUAGE(S).',
         '',
         'CORE RULES:',
@@ -1100,7 +1100,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`${APP_CONFIG.appName || 'Smart Note Pro'} server running on http://0.0.0.0:${PORT}`);
+    console.log(`${APP_CONFIG.appName || 'Note'} server running on http://0.0.0.0:${PORT}`);
   });
 }
 

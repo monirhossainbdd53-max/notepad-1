@@ -241,20 +241,20 @@ function ScreenRouter() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] lg:bottom-6 left-1/2 -translate-x-1/2 z-50"
+          className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] lg:bottom-6 left-1/2 -translate-x-1/2 z-[80] max-w-[calc(100vw-2rem)] sm:max-w-md"
         >
-          <div className="flex items-center gap-3 rounded-full bg-[#202124] dark:bg-[var(--bg-card)] border border-transparent dark:border-[var(--divider)] px-4 py-2 text-xs font-medium text-white dark:text-[var(--text-primary)] whitespace-nowrap">
+          <div className="flex items-center gap-3 rounded-2xl bg-[#202124] dark:bg-[var(--bg-card)] border border-transparent dark:border-[var(--divider)] px-4 py-2.5 text-xs font-medium text-white dark:text-[var(--text-primary)] shadow-lg">
             <button
               type="button"
               onClick={dismissToast}
-              className="flex items-center gap-2 cursor-pointer"
+              className="flex items-center gap-2 text-left cursor-pointer"
             >
               {toast.variant === 'danger' ? (
-                <AlertCircle className="h-3.5 w-3.5 text-[#E45B5B]" strokeWidth={2.2} />
+                <AlertCircle className="h-3.5 w-3.5 shrink-0 text-[#E45B5B]" strokeWidth={2.2} />
               ) : (
-                <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent-primary)]" strokeWidth={2.2} />
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent-primary)]" strokeWidth={2.2} />
               )}
-              <span>{toast.text}</span>
+              <span className="leading-snug">{toast.text}</span>
             </button>
 
             {toast.undoAction && (

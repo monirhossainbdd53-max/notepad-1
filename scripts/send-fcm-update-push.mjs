@@ -2,8 +2,8 @@ import crypto from 'crypto';
 
 const rawServiceAccount = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
 const appVersion = (process.env.APP_VERSION || '').trim();
-const appName = (process.env.APP_NAME || 'Notes').trim();
-const apkName = (process.env.APK_NAME || 'Notes.apk').trim();
+const appName = (process.env.APP_NAME || 'Note').trim();
+const apkName = (process.env.APK_NAME || 'Note.apk').trim();
 const repo = (process.env.GITHUB_REPOSITORY || '').trim();
 const topic = (process.env.FCM_TOPIC || 'app_updates').trim();
 

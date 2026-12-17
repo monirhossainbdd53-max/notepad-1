@@ -868,7 +868,7 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     setAuthLoading(true);
     setAuthError(null);
     try {
-      const { user } = await signInWithGoogle();
+      const { user } = await signInWithGoogle(false, true);
       setAccount((prev) => ({
         ...prev,
         uid: user.uid,

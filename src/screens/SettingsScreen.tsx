@@ -6,6 +6,7 @@ import {
   CloudDownload,
   CloudUpload,
   Crown,
+  FileDown,
   FileText,
   HelpCircle,
   Info,
@@ -62,6 +63,7 @@ export function SettingsScreen() {
   const [restoreTxId, setRestoreTxId] = useState('');
   const [restoreStatusMsg, setRestoreStatusMsg] = useState<string | null>(null);
   const [exportingFormat, setExportingFormat] = useState<'txt' | 'pdf' | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [appVersion, setAppVersion] = useState<string>(
     (import.meta.env.VITE_APP_VERSION || '1.0.0').replace(/^v/i, '')
   );
@@ -84,22 +86,27 @@ export function SettingsScreen() {
 
   const handleExportZip = async (format: 'txt' | 'pdf') => {
     if (exportingFormat) return;
+    setExportError(null);
     setExportingFormat(format);
     try {
+      const destination = isGuest ? 'device' : 'drive';
       const result =
         format === 'txt'
-          ? await exportNotesAsTextZip(notes, folders)
-          : await exportNotesAsPdfZip(notes, folders);
-      showToast(
-        result.mode === 'shared'
-          ? `Prepared ${result.count} ${format.toUpperCase()} notes in ZIP`
-          : `Downloaded ${result.count} ${format.toUpperCase()} notes as ZIP`
-      );
+          ? await exportNotesAsTextZip(notes, folders, { destination })
+          : await exportNotesAsPdfZip(notes, folders, { destination });
+      if (result.mode === 'drive') {
+        showToast(`Saved ${result.fileName} to Google Drive`);
+      } else if (result.mode === 'saved') {
+        showToast(`Saved ${result.fileName} to Documents/Note`);
+      } else if (result.mode === 'shared') {
+        showToast(`Ready to save ${result.fileName}`);
+      } else {
+        showToast(`Downloaded ${result.count} ${format.toUpperCase()} notes`);
+      }
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'Export unavailable',
-        'danger'
-      );
+      const msg = err instanceof Error ? err.message : 'Export unavailable';
+      setExportError(msg);
+      showToast(msg, 'danger');
     } finally {
       setExportingFormat(null);
     }
@@ -377,7 +384,10 @@ export function SettingsScreen() {
       <InfoSheetDialog
         open={backupOpen}
         title="Backup & Sync"
-        onClose={() => setBackupOpen(false)}
+        onClose={() => {
+          setBackupOpen(false);
+          setExportError(null);
+        }}
       >
         <div className="space-y-4">
           <div className="rounded-2xl bg-[var(--bg-canvas)] border border-[var(--divider)] p-4 space-y-3">
@@ -451,21 +461,45 @@ export function SettingsScreen() {
             )}
           </div>
 
-          <button
-            type="button"
-            disabled={Boolean(exportingFormat)}
-            onClick={() => {
-              void handleExportZip('txt');
-            }}
-            className="flex w-full min-h-[46px] items-center justify-center gap-2 rounded-xl border border-[var(--divider)] bg-[var(--bg-canvas)] px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-60 transition-colors cursor-pointer"
-          >
-            {exportingFormat === 'txt' ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <FileText className="h-4 w-4" strokeWidth={2} />
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              disabled={Boolean(exportingFormat)}
+              onClick={() => {
+                void handleExportZip('pdf');
+              }}
+              className="flex w-full min-h-[46px] items-center justify-center gap-2 rounded-xl border border-[var(--divider)] bg-[var(--bg-canvas)] px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              {exportingFormat === 'pdf' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <FileDown className="h-4 w-4" strokeWidth={2} />
+              )}
+              {isGuest ? 'Download PDF (.zip)' : 'Download PDF (.zip) to Google Drive'}
+            </button>
+
+            <button
+              type="button"
+              disabled={Boolean(exportingFormat)}
+              onClick={() => {
+                void handleExportZip('txt');
+              }}
+              className="flex w-full min-h-[46px] items-center justify-center gap-2 rounded-xl border border-[var(--divider)] bg-[var(--bg-canvas)] px-4 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              {exportingFormat === 'txt' ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <FileText className="h-4 w-4" strokeWidth={2} />
+              )}
+              {isGuest ? 'Download Text (.zip)' : 'Download Text (.zip) to Google Drive'}
+            </button>
+
+            {exportError && (
+              <p className="rounded-xl bg-[#E45B5B]/10 border border-[#E45B5B]/25 px-3.5 py-2.5 text-xs text-[#C62828] dark:text-[#FCA5A5] select-text">
+                {exportError}
+              </p>
             )}
-            Download Text (.zip)
-          </button>
+          </div>
         </div>
       </InfoSheetDialog>
 
@@ -536,8 +570,8 @@ export function SettingsScreen() {
 
       <ConfirmDialog
         open={driveBackupConfirmOpen}
-        title="Back up & download PDF ZIP?"
-        description={`This will save your ${notes.length} notes and ${folders.length} folders to Google Drive (${account.email}) and download a PDF ZIP of your notes.`}
+        title="Back up & export PDF ZIP?"
+        description={`This will save your ${notes.length} notes and ${folders.length} folders to Google Drive (${account.email}) and save a PDF ZIP to Google Drive.`}
         confirmLabel="Back Up Now"
         danger={false}
         onConfirm={() => {

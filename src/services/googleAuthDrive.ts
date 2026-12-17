@@ -289,7 +289,9 @@ interface DriveFileSummary {
 }
 
 async function findDriveBackupFile(accessToken: string): Promise<DriveFileSummary | null> {
-  const query = encodeURIComponent(`name='${BACKUP_FILE_NAME}' and trashed=false`);
+  const names = Array.from(new Set([BACKUP_FILE_NAME, 'smartnote-backup.json']));
+  const nameFilter = names.map((n) => `name='${n}'`).join(' or ');
+  const query = encodeURIComponent(`(${nameFilter}) and trashed=false`);
   const res = await fetch(
     `https://www.googleapis.com/drive/v3/files?q=${query}&spaces=drive&fields=files(id,name,modifiedTime)&orderBy=modifiedTime desc&pageSize=1`,
     {
@@ -307,6 +309,204 @@ async function findDriveBackupFile(accessToken: string): Promise<DriveFileSummar
   }
   const data = (await res.json()) as { files?: DriveFileSummary[] };
   return data.files && data.files.length > 0 ? data.files[0] : null;
+}
+
+async function extractDriveApiError(res: Response, fallback: string): Promise<{
+  message: string;
+  isAuthOrScopeError: boolean;
+}> {
+  let message = fallback;
+  let isAuthOrScopeError = res.status === 401;
+
+  try {
+    const json = (await res.json()) as {
+      error?: {
+        code?: number;
+        message?: string;
+        status?: string;
+        errors?: Array<{ reason?: string; message?: string }>;
+      };
+    };
+    const apiMsg = json?.error?.message?.trim();
+    const reasons = (json?.error?.errors || []).map((e) => e.reason || '');
+    const status = json?.error?.status || '';
+
+    if (
+      res.status === 401 ||
+      (res.status === 403 &&
+        (reasons.includes('insufficientPermissions') ||
+          status === 'PERMISSION_DENIED' && apiMsg?.toLowerCase().includes('scope') ||
+          apiMsg?.toLowerCase().includes('insufficient')))
+    ) {
+      isAuthOrScopeError = true;
+    }
+
+    if (apiMsg) {
+      message = apiMsg;
+    }
+  } catch {
+    // Keep fallback error message
+  }
+
+  return { message, isAuthOrScopeError };
+}
+
+async function ensureDriveFolderId(
+  accessToken: string,
+  folderName: string
+): Promise<string | null> {
+  const safeName = folderName.replace(/'/g, "\\'").trim();
+  if (!safeName) return null;
+
+  const query = encodeURIComponent(
+    `name='${safeName}' and mimeType='application/vnd.google-apps.folder' and trashed=false`
+  );
+  const searchRes = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${query}&spaces=drive&fields=files(id,name)&pageSize=1`,
+    {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    }
+  );
+
+  if (!searchRes.ok) {
+    const errInfo = await extractDriveApiError(searchRes, 'Drive folder lookup failed');
+    if (errInfo.isAuthOrScopeError) {
+      cachedAccessToken = null;
+      throw new Error('AUTH_EXPIRED');
+    }
+    return null;
+  }
+
+  const searchJson = (await searchRes.json()) as { files?: Array<{ id: string }> };
+  if (searchJson.files && searchJson.files.length > 0) {
+    return searchJson.files[0].id;
+  }
+
+  const createRes = await fetch(
+    'https://www.googleapis.com/drive/v3/files?fields=id',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: folderName.trim(),
+        mimeType: 'application/vnd.google-apps.folder',
+      }),
+    }
+  );
+
+  if (!createRes.ok) {
+    const errInfo = await extractDriveApiError(createRes, 'Drive folder creation failed');
+    if (errInfo.isAuthOrScopeError) {
+      cachedAccessToken = null;
+      throw new Error('AUTH_EXPIRED');
+    }
+    return null;
+  }
+  const created = (await createRes.json()) as { id?: string };
+  return created.id || null;
+}
+
+export async function uploadFileToGoogleDrive(params: {
+  fileName: string;
+  mimeType: string;
+  data: Uint8Array | string;
+  folderName?: string;
+}): Promise<{
+  fileId: string;
+  fileName: string;
+  modifiedTime: string;
+  webViewLink?: string;
+}> {
+  const uploadWithToken = async (accessToken: string) => {
+    const folderId = params.folderName
+      ? await ensureDriveFolderId(accessToken, params.folderName).catch((err) => {
+          if (err instanceof Error && err.message === 'AUTH_EXPIRED') throw err;
+          return null;
+        })
+      : null;
+
+    const metadata: { name: string; mimeType: string; parents?: string[] } = {
+      name: params.fileName,
+      mimeType: params.mimeType,
+    };
+    if (folderId) {
+      metadata.parents = [folderId];
+    }
+
+    const boundary = `note_drive_upload_${Date.now().toString(36)}`;
+    const payloadBlob =
+      typeof params.data === 'string'
+        ? new Blob([params.data], { type: params.mimeType })
+        : (() => {
+            const copy = new Uint8Array(params.data.byteLength);
+            copy.set(params.data);
+            return new Blob([copy.buffer], { type: params.mimeType });
+          })();
+
+    const multipartBlob = new Blob(
+      [
+        `--${boundary}\r\n`,
+        `Content-Type: application/json; charset=UTF-8\r\n\r\n`,
+        `${JSON.stringify(metadata)}\r\n`,
+        `--${boundary}\r\n`,
+        `Content-Type: ${params.mimeType}\r\n\r\n`,
+        payloadBlob,
+        `\r\n--${boundary}--`,
+      ],
+      { type: `multipart/related; boundary=${boundary}` }
+    );
+
+    const res = await fetch(
+      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,modifiedTime,webViewLink',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': `multipart/related; boundary=${boundary}`,
+        },
+        body: multipartBlob,
+      }
+    );
+
+    if (!res.ok) {
+      const errInfo = await extractDriveApiError(res, 'Could not upload file to Google Drive');
+      if (errInfo.isAuthOrScopeError) {
+        cachedAccessToken = null;
+        throw new Error('AUTH_EXPIRED');
+      }
+      throw new Error(errInfo.message);
+    }
+
+    const json = (await res.json()) as {
+      id: string;
+      name?: string;
+      modifiedTime?: string;
+      webViewLink?: string;
+    };
+
+    return {
+      fileId: json.id,
+      fileName: json.name || params.fileName,
+      modifiedTime: json.modifiedTime || new Date().toISOString(),
+      webViewLink: json.webViewLink,
+    };
+  };
+
+  let token = await ensureDriveAccessToken();
+  try {
+    return await uploadWithToken(token);
+  } catch (err) {
+    if (err instanceof Error && err.message === 'AUTH_EXPIRED') {
+      token = await ensureDriveAccessToken(true);
+      return await uploadWithToken(token);
+    }
+    throw err;
+  }
 }
 
 export async function uploadDriveBackup(payload: DriveBackupPayload): Promise<{

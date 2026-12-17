@@ -48,7 +48,9 @@ function getTodayFormatted(): string {
 }
 
 export function CvGeneratorScreen() {
-  const { goBack, showToast, activeNotes, canCreateNote, createNote, updateNote } = useNotes();
+  const { account, goBack, showToast, activeNotes, canCreateNote, createNote, updateNote } =
+    useNotes();
+  const isGuest = account.isGuest !== false;
 
   const [cv, setCv] = useState<CvData>(() => loadCvDraft());
   const [viewMode, setViewMode] = useState<'edit' | 'preview'>('edit');
@@ -224,18 +226,23 @@ export function CvGeneratorScreen() {
         });
       }
 
-      const result = await generateAndDownloadCvPdf(cv);
-      if (result.mode === 'shared') {
-        showToast(
-          result.savedToDocuments
-            ? `Saved & ready: Documents/Notes/${result.fileName}`
-            : `PDF ready: ${result.fileName}`
-        );
+      const result = await generateAndDownloadCvPdf(cv, {
+        destination: isGuest ? 'device' : 'drive',
+      });
+      if (result.mode === 'drive') {
+        showToast(`Saved ${result.fileName} to Google Drive`);
+      } else if (result.mode === 'saved') {
+        showToast(`Saved ${result.fileName} to Documents/Note`);
+      } else if (result.mode === 'shared') {
+        showToast(`Ready to save ${result.fileName}`);
       } else {
         showToast(`Downloaded ${result.fileName}`);
       }
-    } catch {
-      showToast('Could not generate CV PDF. Please try again.', 'danger');
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'Could not generate CV PDF. Please try again.',
+        'danger'
+      );
     } finally {
       setIsGenerating(false);
     }
@@ -1215,7 +1222,15 @@ export function CvGeneratorScreen() {
             ) : (
               <Download className="h-4 w-4" strokeWidth={2.2} />
             )}
-            <span>{isGenerating ? 'Generating PDF...' : 'PDF CV Generate'}</span>
+            <span>
+              {isGenerating
+                ? isGuest
+                  ? 'Downloading PDF...'
+                  : 'Saving to Google Drive...'
+                : isGuest
+                ? 'Download CV PDF'
+                : 'Save CV PDF to Google Drive'}
+            </span>
           </button>
         </div>
       </div>

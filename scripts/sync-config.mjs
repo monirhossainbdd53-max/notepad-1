@@ -13,7 +13,7 @@ if (!fs.existsSync(configPath)) {
 }
 
 const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-const appName = String(cfg.appName || 'Notes').trim();
+const appName = String(cfg.appName || 'Note').trim();
 const appTagline = String(cfg.appTagline || 'Capture your thoughts').trim();
 const appDescription = String(
   cfg.appDescription || 'A minimal, distraction-free notes and folder workspace.'

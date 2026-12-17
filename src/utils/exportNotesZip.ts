@@ -4,7 +4,11 @@ import { Share } from '@capacitor/share';
 import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import { Folder, Note } from '../types/notes';
+import { ensureDriveAccessToken, uploadFileToGoogleDrive } from '../services/googleAuthDrive';
 import { extractNoteImages, formatFullDate, stripHtmlToText } from './noteHelpers';
+
+export type FileDownloadDestination = 'device' | 'drive';
+export type ExportResultMode = 'shared' | 'saved' | 'downloaded' | 'drive';
 
 interface ParsedPdfBlock {
   type: 'heading' | 'paragraph' | 'bullet' | 'numbered' | 'checklist' | 'quote' | 'code' | 'divider' | 'image' | 'table';
@@ -649,73 +653,109 @@ async function renderNoteToPdfBytes(note: Note, folderName: string): Promise<Uin
   return new Uint8Array(buffer);
 }
 
-async function saveAndShareZip(
-  zip: JSZip,
-  fileName: string,
-  options?: { preferSilentDocuments?: boolean }
-): Promise<'shared' | 'saved' | 'downloaded'> {
-  if (Capacitor.isNativePlatform()) {
-    const base64Data = await zip.generateAsync({
-      type: 'base64',
-      compression: 'DEFLATE',
-      compressionOptions: { level: 6 },
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
+async function deliverExportBytes(params: {
+  bytes: Uint8Array;
+  fileName: string;
+  mimeType: string;
+  title?: string;
+  destination?: FileDownloadDestination;
+  preferSilentDocuments?: boolean;
+}): Promise<{ mode: ExportResultMode; savedToDocuments: boolean }> {
+  if (params.destination === 'drive') {
+    await uploadFileToGoogleDrive({
+      fileName: params.fileName,
+      mimeType: params.mimeType,
+      data: params.bytes,
+      folderName: 'Note',
     });
+    return { mode: 'drive', savedToDocuments: false };
+  }
+
+  if (Capacitor.isNativePlatform()) {
+    const base64Data = uint8ArrayToBase64(params.bytes);
 
     let savedToDocuments = false;
     try {
       await Filesystem.writeFile({
-        path: `Notes/${fileName}`,
+        path: `Note/${params.fileName}`,
         data: base64Data,
         directory: Directory.Documents,
         recursive: true,
       });
       savedToDocuments = true;
     } catch {
-      // Cache + Share works across all Android versions without storage permissions
+      // Cache + Share fallback if Documents write is unavailable
     }
 
-    if (options?.preferSilentDocuments && savedToDocuments) {
-      return 'saved';
+    if (savedToDocuments) {
+      return { mode: 'saved', savedToDocuments: true };
     }
 
     const cached = await Filesystem.writeFile({
-      path: fileName,
+      path: params.fileName,
       data: base64Data,
       directory: Directory.Cache,
       recursive: true,
     });
 
     await Share.share({
-      title: fileName,
+      title: params.title || params.fileName,
       files: [cached.uri],
-      dialogTitle: `Save or share ${fileName}`,
+      dialogTitle: `Save ${params.fileName}`,
     });
-    return 'shared';
+
+    return { mode: 'shared', savedToDocuments: false };
   }
 
-  const blob = await zip.generateAsync({
-    type: 'blob',
-    compression: 'DEFLATE',
-    compressionOptions: { level: 6 },
-  });
+  const copy = new Uint8Array(params.bytes.byteLength);
+  copy.set(params.bytes);
+  const blob = new Blob([copy.buffer], { type: params.mimeType });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = fileName;
+  link.download = params.fileName;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
-  return 'downloaded';
+  return { mode: 'downloaded', savedToDocuments: false };
+}
+
+function buildSingleNoteTextContent(note: Note, folderName: string): string {
+  const body = htmlToStructuredText(note.content);
+  return [
+    note.title.trim() || 'Untitled Note',
+    `Folder: ${folderName || 'Notes'}`,
+    `Updated: ${formatFullDate(note.updatedAt)}`,
+    '----------------------------------------',
+    '',
+    body || '(Empty note)',
+    '',
+  ].join('\n');
 }
 
 export async function exportNotesAsTextZip(
   notes: Note[],
-  folders: Folder[]
-): Promise<{ count: number; mode: 'shared' | 'saved' | 'downloaded' }> {
+  folders: Folder[],
+  options?: { destination?: FileDownloadDestination; preferSilentDocuments?: boolean }
+): Promise<{ count: number; fileName: string; mode: ExportResultMode }> {
   const exportable = notes.filter((n) => !n.isDeleted);
   if (exportable.length === 0) {
     throw new Error('No notes available to export.');
+  }
+
+  if (options?.destination === 'drive') {
+    await ensureDriveAccessToken();
   }
 
   const folderMap = new Map(folders.map((f) => [f.id, f.name]));
@@ -726,34 +766,42 @@ export async function exportNotesAsTextZip(
     const baseName = sanitizeFileName(note.title, `Note ${index + 1}`);
     const fileName = createUniqueFileName(baseName, 'txt', usedNames);
     const folderName = folderMap.get(note.folderId) || 'Notes';
-    const body = htmlToStructuredText(note.content);
-
-    const content = [
-      note.title.trim() || 'Untitled Note',
-      `Folder: ${folderName}`,
-      `Updated: ${formatFullDate(note.updatedAt)}`,
-      '----------------------------------------',
-      '',
-      body || '(Empty note)',
-      '',
-    ].join('\n');
+    const content = buildSingleNoteTextContent(note, folderName);
 
     zip.file(fileName, `\uFEFF${content}`);
   });
 
   const dateTag = new Date().toISOString().slice(0, 10);
-  const mode = await saveAndShareZip(zip, `notes-text-${dateTag}.zip`);
-  return { count: exportable.length, mode };
+  const fileName = `note-text-${dateTag}.zip`;
+  const zipBytes = await zip.generateAsync({
+    type: 'uint8array',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 },
+  });
+
+  const delivery = await deliverExportBytes({
+    bytes: zipBytes,
+    fileName,
+    mimeType: 'application/zip',
+    destination: options?.destination,
+    preferSilentDocuments: options?.preferSilentDocuments,
+  });
+
+  return { count: exportable.length, fileName, mode: delivery.mode };
 }
 
 export async function exportNotesAsPdfZip(
   notes: Note[],
   folders: Folder[],
-  options?: { preferSilentDocuments?: boolean }
-): Promise<{ count: number; mode: 'shared' | 'saved' | 'downloaded' }> {
+  options?: { destination?: FileDownloadDestination; preferSilentDocuments?: boolean }
+): Promise<{ count: number; fileName: string; mode: ExportResultMode }> {
   const exportable = notes.filter((n) => !n.isDeleted);
   if (exportable.length === 0) {
     throw new Error('No notes available to export.');
+  }
+
+  if (options?.destination === 'drive') {
+    await ensureDriveAccessToken();
   }
 
   const folderMap = new Map(folders.map((f) => [f.id, f.name]));
@@ -770,70 +818,69 @@ export async function exportNotesAsPdfZip(
   }
 
   const dateTag = new Date().toISOString().slice(0, 10);
-  const mode = await saveAndShareZip(zip, `notes-pdf-${dateTag}.zip`, options);
-  return { count: exportable.length, mode };
-}
+  const fileName = `note-pdf-${dateTag}.zip`;
+  const zipBytes = await zip.generateAsync({
+    type: 'uint8array',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 },
+  });
 
-function uint8ArrayToBase64(bytes: Uint8Array): string {
-  const chunkSize = 0x8000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
-    binary += String.fromCharCode(...slice);
-  }
-  return btoa(binary);
+  const delivery = await deliverExportBytes({
+    bytes: zipBytes,
+    fileName,
+    mimeType: 'application/zip',
+    destination: options?.destination,
+    preferSilentDocuments: options?.preferSilentDocuments,
+  });
+
+  return { count: exportable.length, fileName, mode: delivery.mode };
 }
 
 export async function exportSingleNoteAsPdf(
   note: Note,
-  folderName: string
-): Promise<{ fileName: string; mode: 'shared' | 'downloaded'; savedToDocuments: boolean }> {
+  folderName: string,
+  options?: { destination?: FileDownloadDestination }
+): Promise<{ fileName: string; mode: ExportResultMode; savedToDocuments: boolean }> {
+  if (options?.destination === 'drive') {
+    await ensureDriveAccessToken();
+  }
+
   const baseName = sanitizeFileName(note.title, 'Untitled Note');
   const fileName = `${baseName}.pdf`;
   const pdfBytes = await renderNoteToPdfBytes(note, folderName || 'Notes');
 
-  if (Capacitor.isNativePlatform()) {
-    const base64Data = uint8ArrayToBase64(pdfBytes);
+  const delivery = await deliverExportBytes({
+    bytes: pdfBytes,
+    fileName,
+    mimeType: 'application/pdf',
+    title: note.title.trim() || 'Untitled Note',
+    destination: options?.destination,
+  });
 
-    let savedToDocuments = false;
-    try {
-      await Filesystem.writeFile({
-        path: `Notes/${fileName}`,
-        data: base64Data,
-        directory: Directory.Documents,
-        recursive: true,
-      });
-      savedToDocuments = true;
-    } catch {
-      // Cache + Share works across all Android versions without extra storage permissions
-    }
+  return { fileName, mode: delivery.mode, savedToDocuments: delivery.savedToDocuments };
+}
 
-    const cached = await Filesystem.writeFile({
-      path: fileName,
-      data: base64Data,
-      directory: Directory.Cache,
-      recursive: true,
-    });
-
-    await Share.share({
-      title: note.title.trim() || 'Untitled Note',
-      files: [cached.uri],
-      dialogTitle: `Save or share ${fileName}`,
-    });
-
-    return { fileName, mode: 'shared', savedToDocuments };
+export async function exportSingleNoteAsText(
+  note: Note,
+  folderName: string,
+  options?: { destination?: FileDownloadDestination }
+): Promise<{ fileName: string; mode: ExportResultMode; savedToDocuments: boolean }> {
+  if (options?.destination === 'drive') {
+    await ensureDriveAccessToken();
   }
 
-  const copy = new Uint8Array(pdfBytes.byteLength);
-  copy.set(pdfBytes);
-  const blob = new Blob([copy.buffer], { type: 'application/pdf' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-  return { fileName, mode: 'downloaded', savedToDocuments: false };
+  const baseName = sanitizeFileName(note.title, 'Untitled Note');
+  const fileName = `${baseName}.txt`;
+  const content = `\uFEFF${buildSingleNoteTextContent(note, folderName || 'Notes')}`;
+  const textBytes = new TextEncoder().encode(content);
+
+  const delivery = await deliverExportBytes({
+    bytes: textBytes,
+    fileName,
+    mimeType: 'text/plain; charset=UTF-8',
+    title: note.title.trim() || 'Untitled Note',
+    destination: options?.destination,
+  });
+
+  return { fileName, mode: delivery.mode, savedToDocuments: delivery.savedToDocuments };
 }

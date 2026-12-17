@@ -5,6 +5,7 @@ import {
   Copy,
   Edit3,
   FileDown,
+  FileText,
   Fingerprint,
   FolderInput,
   Loader2,
@@ -25,7 +26,7 @@ import { PinDialog } from '../components/PinDialog';
 import { APP_CONFIG } from '../config/appConfig';
 import { useBackHandler, useNotes } from '../context/NotesContext';
 import { EditorCursorTarget } from '../types/notes';
-import { exportSingleNoteAsPdf } from '../utils/exportNotesZip';
+import { exportSingleNoteAsPdf, exportSingleNoteAsText } from '../utils/exportNotesZip';
 import { verifyBiometricIdentity } from '../utils/biometricHelper';
 import {
   extractNoteImages,
@@ -115,16 +116,20 @@ export function NoteDetailsScreen() {
     moveNoteToFolder,
     archiveNote,
     deleteNote,
+    account,
     goBack,
     navigate,
     showToast,
   } = useNotes();
 
   const note = activeNoteId ? getNoteById(activeNoteId) : undefined;
+  const isGuest = account.isGuest !== false;
   const [menuOpen, setMenuOpen] = useState(false);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
+  const [exportingText, setExportingText] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [biometricBusy, setBiometricBusy] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
@@ -479,27 +484,56 @@ export function NoteDetailsScreen() {
   };
 
   const handleExportSinglePdf = async () => {
-    if (exportingPdf) return;
+    if (exportingPdf || exportingText) return;
+    setExportError(null);
     setExportingPdf(true);
     try {
-      const result = await exportSingleNoteAsPdf(note, folder?.name || 'Notes');
+      const result = await exportSingleNoteAsPdf(note, folder?.name || 'Notes', {
+        destination: isGuest ? 'device' : 'drive',
+      });
       setShareOpen(false);
-      if (result.mode === 'shared') {
-        showToast(
-          result.savedToDocuments
-            ? `Saved ${result.fileName} to Documents/Notes`
-            : `Ready to share ${result.fileName}`
-        );
+      if (result.mode === 'drive') {
+        showToast(`Saved ${result.fileName} to Google Drive`);
+      } else if (result.mode === 'saved') {
+        showToast(`Saved ${result.fileName} to Documents/Note`);
+      } else if (result.mode === 'shared') {
+        showToast(`Ready to save ${result.fileName}`);
       } else {
         showToast(`Downloaded ${result.fileName}`);
       }
     } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'Could not export PDF',
-        'danger'
-      );
+      const msg = err instanceof Error ? err.message : 'Could not export PDF';
+      setExportError(msg);
+      showToast(msg, 'danger');
     } finally {
       setExportingPdf(false);
+    }
+  };
+
+  const handleExportSingleText = async () => {
+    if (exportingText || exportingPdf) return;
+    setExportError(null);
+    setExportingText(true);
+    try {
+      const result = await exportSingleNoteAsText(note, folder?.name || 'Notes', {
+        destination: isGuest ? 'device' : 'drive',
+      });
+      setShareOpen(false);
+      if (result.mode === 'drive') {
+        showToast(`Saved ${result.fileName} to Google Drive`);
+      } else if (result.mode === 'saved') {
+        showToast(`Saved ${result.fileName} to Documents/Note`);
+      } else if (result.mode === 'shared') {
+        showToast(`Ready to save ${result.fileName}`);
+      } else {
+        showToast(`Downloaded ${result.fileName}`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not export text file';
+      setExportError(msg);
+      showToast(msg, 'danger');
+    } finally {
+      setExportingText(false);
     }
   };
 
@@ -960,7 +994,10 @@ export function NoteDetailsScreen() {
         <InfoSheetDialog
           open={shareOpen}
           title="Share Note"
-          onClose={() => setShareOpen(false)}
+          onClose={() => {
+            setShareOpen(false);
+            setExportError(null);
+          }}
         >
           <div className="space-y-4">
             <div className="rounded-2xl bg-[var(--bg-canvas)] border border-[var(--divider)] p-4">
@@ -984,7 +1021,7 @@ export function NoteDetailsScreen() {
 
               <button
                 type="button"
-                disabled={exportingPdf}
+                disabled={exportingPdf || exportingText}
                 onClick={() => {
                   void handleExportSinglePdf();
                 }}
@@ -995,8 +1032,42 @@ export function NoteDetailsScreen() {
                 ) : (
                   <FileDown className="h-4 w-4" strokeWidth={2} />
                 )}
-                {exportingPdf ? 'Generating PDF...' : 'Save / Share as PDF'}
+                {exportingPdf
+                  ? isGuest
+                    ? 'Downloading PDF...'
+                    : 'Saving PDF to Drive...'
+                  : isGuest
+                  ? 'Download PDF'
+                  : 'Download PDF to Google Drive'}
               </button>
+
+              <button
+                type="button"
+                disabled={exportingText || exportingPdf}
+                onClick={() => {
+                  void handleExportSingleText();
+                }}
+                className="flex w-full min-h-[46px] items-center justify-center gap-2 rounded-xl border border-[var(--divider)] bg-[var(--bg-canvas)] text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-60 cursor-pointer"
+              >
+                {exportingText ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <FileText className="h-4 w-4" strokeWidth={2} />
+                )}
+                {exportingText
+                  ? isGuest
+                    ? 'Downloading Text...'
+                    : 'Saving Text to Drive...'
+                  : isGuest
+                  ? 'Download Text (.txt)'
+                  : 'Download Text (.txt) to Google Drive'}
+              </button>
+
+              {exportError && (
+                <p className="rounded-xl bg-[#E45B5B]/10 border border-[#E45B5B]/25 px-3.5 py-2.5 text-xs text-[#C62828] dark:text-[#FCA5A5] select-text">
+                  {exportError}
+                </p>
+              )}
             </div>
           </div>
         </InfoSheetDialog>
