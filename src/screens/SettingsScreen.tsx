@@ -3,21 +3,19 @@ import {
   ChevronRight,
   Crown,
   FileDown,
+  FileText,
   HelpCircle,
   Info,
   Loader2,
   RotateCcw,
   ShieldCheck,
-  Trash2,
 } from 'lucide-react';
 import { InfoSheetDialog } from '../components/ConfirmDialog';
 import { NavigationShell } from '../components/NavigationShell';
-import { TrashRetentionDialog } from '../components/TrashRetentionDialog';
 import { APP_CONFIG } from '../config/appConfig';
 import { useNotes } from '../context/NotesContext';
 import { getInstalledAppVersion } from '../services/appUpdateService';
-import { exportNotesAsPdfZip } from '../utils/exportNotesZip';
-import { formatTrashRetentionDuration } from '../utils/noteHelpers';
+import { exportNotesAsPdfZip, exportNotesAsTextZip } from '../utils/exportNotesZip';
 
 export function SettingsScreen() {
   const {
@@ -28,17 +26,15 @@ export function SettingsScreen() {
     folders,
     notes,
     billingBusy,
-    trashRetention,
     restorePurchase,
     navigate,
     showToast,
   } = useNotes();
 
-  const [trashRetentionOpen, setTrashRetentionOpen] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [restoreTxId, setRestoreTxId] = useState('');
   const [restoreStatusMsg, setRestoreStatusMsg] = useState<string | null>(null);
-  const [backingUpZip, setBackingUpZip] = useState(false);
+  const [backingUpFormat, setBackingUpFormat] = useState<'pdf' | 'text' | null>(null);
   const [appVersion, setAppVersion] = useState<string>(
     (import.meta.env.VITE_APP_VERSION || '1.0.0').replace(/^v/i, '')
   );
@@ -57,23 +53,28 @@ export function SettingsScreen() {
     };
   }, []);
 
-  const handleBackUpNow = async () => {
-    if (backingUpZip) return;
-    setBackingUpZip(true);
+  const handleBackUpNow = async (format: 'pdf' | 'text') => {
+    if (backingUpFormat) return;
+    setBackingUpFormat(format);
     try {
-      const result = await exportNotesAsPdfZip(notes, folders, { destination: 'device' });
+      const result =
+        format === 'pdf'
+          ? await exportNotesAsPdfZip(notes, folders, { destination: 'device' })
+          : await exportNotesAsTextZip(notes, folders, { destination: 'device' });
       if (result.mode === 'saved') {
         showToast(`Saved ${result.fileName} to Documents/Note`);
       } else if (result.mode === 'shared') {
         showToast(`Ready to save ${result.fileName}`);
       } else {
-        showToast(`Downloaded backup (${result.count} notes)`);
+        showToast(
+          `Downloaded ${format === 'pdf' ? 'PDF' : 'TEXT'} backup (${result.count} notes)`
+        );
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Backup unavailable';
       showToast(msg, 'danger');
     } finally {
-      setBackingUpZip(false);
+      setBackingUpFormat(null);
     }
   };
 
@@ -94,15 +95,15 @@ export function SettingsScreen() {
           <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
             <button
               type="button"
-              disabled={backingUpZip}
+              disabled={backingUpFormat !== null}
               onClick={() => {
-                void handleBackUpNow();
+                void handleBackUpNow('pdf');
               }}
               className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 disabled:opacity-60 transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-3.5 min-w-0 flex-1">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                  {backingUpZip ? (
+                  {backingUpFormat === 'pdf' ? (
                     <Loader2 className="h-[18px] w-[18px] animate-spin" />
                   ) : (
                     <FileDown className="h-[18px] w-[18px]" strokeWidth={1.85} />
@@ -110,10 +111,10 @@ export function SettingsScreen() {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                    Back Up Now
+                    Back Up Now PDF
                   </span>
                   <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    {backingUpZip ? 'Creating ZIP backup...' : 'Download all notes as ZIP'}
+                    {backingUpFormat === 'pdf' ? 'Creating PDF ZIP backup...' : 'Download all notes as PDF ZIP'}
                   </span>
                 </span>
               </span>
@@ -125,24 +126,31 @@ export function SettingsScreen() {
 
             <button
               type="button"
-              onClick={() => setTrashRetentionOpen(true)}
-              className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
+              disabled={backingUpFormat !== null}
+              onClick={() => {
+                void handleBackUpNow('text');
+              }}
+              className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 disabled:opacity-60 transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-3.5 min-w-0 flex-1">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                  <Trash2 className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                  {backingUpFormat === 'text' ? (
+                    <Loader2 className="h-[18px] w-[18px] animate-spin" />
+                  ) : (
+                    <FileText className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                  )}
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                    Trash Retention
+                    Back Up Now TEXT
                   </span>
                   <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    Auto-delete deleted notes
+                    {backingUpFormat === 'text' ? 'Creating TEXT ZIP backup...' : 'Download all notes as TEXT ZIP'}
                   </span>
                 </span>
               </span>
-              <span className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-[var(--text-secondary)] tabular-nums">
-                <span>{formatTrashRetentionDuration(trashRetention, true)}</span>
+              <span className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-[var(--text-secondary)]">
+                <span>ZIP</span>
                 <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
               </span>
             </button>
@@ -288,11 +296,6 @@ export function SettingsScreen() {
           {APP_CONFIG.appName} · v{appVersion}
         </p>
       </section>
-
-      <TrashRetentionDialog
-        open={trashRetentionOpen}
-        onClose={() => setTrashRetentionOpen(false)}
-      />
 
       <InfoSheetDialog
         open={restoreOpen}

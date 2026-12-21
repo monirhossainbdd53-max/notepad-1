@@ -1,5 +1,3 @@
-import { TrashRetentionConfig } from '../types/notes';
-
 export function stripHtmlToText(html: string): string {
   if (!html) return '';
   if (typeof window === 'undefined') {
@@ -248,98 +246,30 @@ export function sanitizeNoteThemeHtml(html: string): string {
   return container.innerHTML;
 }
 
-export const TRASH_RETENTION_DAYS = 30;
-export const DEFAULT_TRASH_RETENTION: TrashRetentionConfig = {
-  enabled: true,
-  months: 0,
-  days: TRASH_RETENTION_DAYS,
-};
+export const TRASH_RETENTION_DAYS = 60;
 
-export function normalizeTrashRetention(
-  raw?: Partial<TrashRetentionConfig> | null
-): TrashRetentionConfig {
-  if (!raw || typeof raw !== 'object') {
-    return { ...DEFAULT_TRASH_RETENTION };
-  }
-  const months = Math.max(0, Math.min(120, Math.floor(Number(raw.months) || 0)));
-  const days = Math.max(0, Math.min(365, Math.floor(Number(raw.days) || 0)));
-  const enabled = raw.enabled !== false && (months > 0 || days > 0);
-  return {
-    enabled,
-    months,
-    days,
-  };
-}
-
-export function formatTrashRetentionDuration(
-  retention: TrashRetentionConfig = DEFAULT_TRASH_RETENTION,
-  compact = false
-): string {
-  if (!retention.enabled || (retention.months <= 0 && retention.days <= 0)) {
-    return 'Off';
-  }
-  const parts: string[] = [];
-  if (retention.months > 0) {
-    parts.push(
-      compact
-        ? `${retention.months}m`
-        : `${retention.months} ${retention.months === 1 ? 'month' : 'months'}`
-    );
-  }
-  if (retention.days > 0) {
-    parts.push(
-      compact
-        ? `${retention.days}d`
-        : `${retention.days} ${retention.days === 1 ? 'day' : 'days'}`
-    );
-  }
-  return parts.join(' ');
-}
-
-export function computeTrashExpiryMs(
-  deletedAt: string,
-  retention: TrashRetentionConfig = DEFAULT_TRASH_RETENTION
-): number | null {
-  if (!retention.enabled || (retention.months <= 0 && retention.days <= 0)) {
-    return null;
-  }
+export function computeTrashExpiryMs(deletedAt: string): number | null {
   const deletedDate = new Date(deletedAt);
   if (Number.isNaN(deletedDate.getTime())) return null;
   const expiry = new Date(deletedDate.getTime());
-  if (retention.months > 0) {
-    expiry.setMonth(expiry.getMonth() + retention.months);
-  }
-  if (retention.days > 0) {
-    expiry.setDate(expiry.getDate() + retention.days);
-  }
+  expiry.setDate(expiry.getDate() + TRASH_RETENTION_DAYS);
   return expiry.getTime();
 }
 
-export function isTrashExpired(
-  deletedAt?: string,
-  nowMs = Date.now(),
-  retention: TrashRetentionConfig = DEFAULT_TRASH_RETENTION
-): boolean {
+export function isTrashExpired(deletedAt?: string, nowMs = Date.now()): boolean {
   if (!deletedAt) return false;
-  const expiryMs = computeTrashExpiryMs(deletedAt, retention);
+  const expiryMs = computeTrashExpiryMs(deletedAt);
   if (expiryMs === null) return false;
   return nowMs >= expiryMs;
 }
 
-export function formatTrashRemainingLabel(
-  deletedAt?: string,
-  nowMs = Date.now(),
-  retention: TrashRetentionConfig = DEFAULT_TRASH_RETENTION
-): string {
-  if (!retention.enabled || (retention.months <= 0 && retention.days <= 0)) {
-    return 'Auto-delete off';
-  }
+export function formatTrashRemainingLabel(deletedAt?: string, nowMs = Date.now()): string {
   if (!deletedAt) {
-    return `${formatTrashRetentionDuration(retention)} left`;
+    return `${TRASH_RETENTION_DAYS} days left`;
   }
-  const expiryMs = computeTrashExpiryMs(deletedAt, retention);
+  const expiryMs = computeTrashExpiryMs(deletedAt);
   if (expiryMs === null) {
-    return `${formatTrashRetentionDuration(retention)} left`;
+    return `${TRASH_RETENTION_DAYS} days left`;
   }
   const remainingMs = expiryMs - nowMs;
   if (remainingMs <= 0) return 'Expiring soon';

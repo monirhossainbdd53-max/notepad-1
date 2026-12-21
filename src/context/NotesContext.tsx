@@ -22,31 +22,24 @@ import {
   NoteFontSize,
   normalizeNoteFontSize,
   NoteLockMethod,
-  NotificationSettings,
   PreviewModeConfig,
   ScreenName,
   TextToolId,
   TextToolRule,
   TextToolsConfig,
-  ThemePalette,
   ThemePreference,
   ToastMessage,
-  TrashRetentionConfig,
   UserAccount,
 } from '../types/notes';
 import {
-  DEFAULT_TRASH_RETENTION,
-  formatTrashRetentionDuration,
   generateId,
   isTrashExpired,
-  normalizeTrashRetention,
 } from '../utils/noteHelpers';
 import {
   initFirebaseAuth,
   signInWithGoogle,
   signOutGoogle,
 } from '../services/googleAuthDrive';
-import { syncLocalNotifications } from '../utils/notificationHelper';
 import {
   checkBiometricAvailability,
   subscribeBiometryChange,
@@ -88,17 +81,14 @@ interface PersistedState {
   notes: Note[];
   folders: Folder[];
   theme: ThemePreference;
-  palette: ThemePalette | null;
   noteFontSize: NoteFontSize;
   isPremium: boolean;
   notePin: string | null;
   noteLockMethod: NoteLockMethod;
-  notifications: NotificationSettings;
   account: UserAccount;
   recentSearches: string[];
   hasOnboarded: boolean;
   previewStartedAt: number;
-  trashRetention: TrashRetentionConfig;
   seededDefaultStoryV1: boolean;
 }
 
@@ -146,8 +136,6 @@ interface NotesContextValue {
   folders: Folder[];
   theme: ThemePreference;
   setTheme: (theme: ThemePreference) => void;
-  palette: ThemePalette | null;
-  setPalette: (palette: ThemePalette) => void;
   noteFontSize: NoteFontSize;
   setNoteFontSize: (size: NoteFontSize) => void;
   isPremium: boolean;
@@ -199,17 +187,12 @@ interface NotesContextValue {
   unlockNoteSession: (noteId: string) => void;
   lockNoteSession: (noteId: string) => void;
   toggleLockNote: (noteId: string) => void;
-  notifications: NotificationSettings;
-  updateNotifications: (patch: Partial<NotificationSettings>) => void;
   account: UserAccount;
   authLoading: boolean;
   authError: string | null;
   billingBusy: boolean;
   signInGoogleAccount: () => Promise<void>;
   signOutGoogleAccount: () => Promise<void>;
-  trashRetention: TrashRetentionConfig;
-  updateTrashRetention: (months: number, days: number) => void;
-  disableTrashRetention: () => void;
   restorePurchase: (transactionId?: string) => Promise<{ restored: boolean; message: string }>;
   recentSearches: string[];
   addRecentSearch: (query: string) => void;
@@ -242,21 +225,14 @@ const defaultPersistedState: PersistedState = {
   notes: INITIAL_NOTES,
   folders: DEFAULT_FOLDERS,
   theme: 'system',
-  palette: null,
   noteFontSize: NOTE_FONT_SIZE_DEFAULT,
   isPremium: false,
   notePin: null,
   noteLockMethod: null,
-  notifications: {
-    dailyReminder: false,
-    weeklyDigest: true,
-    subtleSounds: true,
-  },
   account: INITIAL_ACCOUNT,
   recentSearches: INITIAL_RECENT_SEARCHES,
   hasOnboarded: false,
   previewStartedAt: Date.now(),
-  trashRetention: { ...DEFAULT_TRASH_RETENTION },
   seededDefaultStoryV1: true,
 };
 
@@ -303,7 +279,6 @@ function loadInitialState(): PersistedState {
       }
     }
 
-    const loadedTrashRetention = normalizeTrashRetention(parsed.trashRetention);
     const fallbackIso = new Date(fallbackNow).toISOString();
     const cleanedNotes: Note[] = loadedNotes
       .map((n) =>
@@ -311,7 +286,7 @@ function loadInitialState(): PersistedState {
           ? { ...n, deletedAt: n.updatedAt || fallbackIso }
           : n
       )
-      .filter((n) => !(n.isDeleted && isTrashExpired(n.deletedAt, fallbackNow, loadedTrashRetention)));
+      .filter((n) => !(n.isDeleted && isTrashExpired(n.deletedAt, fallbackNow)));
 
     return {
       notes: cleanedNotes,
@@ -320,12 +295,6 @@ function loadInitialState(): PersistedState {
         parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system'
           ? parsed.theme
           : 'system',
-      palette:
-        parsed.palette === 'classic-warm' ||
-        parsed.palette === 'midnight-luxury' ||
-        parsed.palette === 'botanical-sage'
-          ? parsed.palette
-          : null,
       noteFontSize: normalizeNoteFontSize(parsed.noteFontSize),
       isPremium: Boolean(parsed.isPremium),
       notePin: typeof parsed.notePin === 'string' ? parsed.notePin : null,
@@ -337,10 +306,6 @@ function loadInitialState(): PersistedState {
           : typeof parsed.notePin === 'string' && parsed.notePin
           ? 'pin'
           : null,
-      notifications: {
-        ...defaultPersistedState.notifications,
-        ...(parsed.notifications || {}),
-      },
       account: (() => {
         const saved = parsed.account;
         if (
@@ -362,7 +327,6 @@ function loadInitialState(): PersistedState {
         : defaultPersistedState.recentSearches,
       hasOnboarded: Boolean(parsed.hasOnboarded),
       previewStartedAt,
-      trashRetention: loadedTrashRetention,
       seededDefaultStoryV1: true,
     };
   } catch {
@@ -388,7 +352,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   const [notes, setNotes] = useState<Note[]>(initial.notes);
   const [folders, setFolders] = useState<Folder[]>(initial.folders);
   const [theme, setThemeState] = useState<ThemePreference>(initial.theme);
-  const [palette, setPaletteState] = useState<ThemePalette | null>(initial.palette);
   const [noteFontSize, setNoteFontSizeState] = useState<NoteFontSize>(initial.noteFontSize);
   const [isPremiumState, setIsPremiumState] = useState<boolean>(initial.isPremium);
   const [notePin, setNotePinState] = useState<string | null>(initial.notePin);
@@ -404,14 +367,10 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     if (typeof window === 'undefined') return false;
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
   });
-  const [notifications, setNotifications] = useState<NotificationSettings>(initial.notifications);
   const [account, setAccount] = useState<UserAccount>(initial.account);
   const [recentSearches, setRecentSearches] = useState<string[]>(initial.recentSearches);
   const [hasOnboarded, setHasOnboarded] = useState<boolean>(initial.hasOnboarded);
   const [previewStartedAt] = useState<number>(initial.previewStartedAt);
-  const [trashRetention, setTrashRetention] = useState<TrashRetentionConfig>(
-    initial.trashRetention
-  );
   const [previewConfig, setPreviewConfig] = useState<PreviewModeConfig>(() =>
     loadCachedPreviewConfig()
   );
@@ -465,17 +424,14 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
         notes,
         folders,
         theme,
-        palette,
         noteFontSize,
         isPremium: isPremiumState,
         notePin,
         noteLockMethod,
-        notifications,
         account,
         recentSearches,
         hasOnboarded,
         previewStartedAt,
-        trashRetention,
         seededDefaultStoryV1: true,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -486,17 +442,14 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     notes,
     folders,
     theme,
-    palette,
     noteFontSize,
     isPremiumState,
     notePin,
     noteLockMethod,
-    notifications,
     account,
     recentSearches,
     hasOnboarded,
     previewStartedAt,
-    trashRetention,
   ]);
 
   useEffect(() => {
@@ -544,13 +497,8 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     isPremium || !appControlsConfig.premiumControls.features.noteLock;
 
   useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'system' || !palette) {
-      root.removeAttribute('data-palette');
-    } else {
-      root.setAttribute('data-palette', palette);
-    }
-  }, [theme, palette]);
+    document.documentElement.removeAttribute('data-palette');
+  }, []);
 
   useEffect(() => {
     const normalized = normalizeNoteFontSize(noteFontSize);
@@ -600,10 +548,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     });
     return () => unsubscribe();
   }, []);
-
-  useEffect(() => {
-    void syncLocalNotifications(initial.notifications, false);
-  }, [initial.notifications]);
 
   useEffect(() => {
     let active = true;
@@ -707,14 +651,14 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setNotes((prev) => {
       const hasExpired = prev.some(
-        (n) => n.isDeleted && isTrashExpired(n.deletedAt, nowMs, trashRetention)
+        (n) => n.isDeleted && isTrashExpired(n.deletedAt, nowMs)
       );
       if (!hasExpired) return prev;
       return prev.filter(
-        (n) => !(n.isDeleted && isTrashExpired(n.deletedAt, nowMs, trashRetention))
+        (n) => !(n.isDeleted && isTrashExpired(n.deletedAt, nowMs))
       );
     });
-  }, [nowMs, trashRetention]);
+  }, [nowMs]);
 
   useEffect(() => {
     if (!toast) return;
@@ -840,29 +784,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   const dismissUpgradePrompt = useCallback(() => {
     setUpgradePromptReason(null);
   }, []);
-
-  const updateTrashRetention = useCallback(
-    (rawMonths: number, rawDays: number) => {
-      const months = Math.max(0, Math.min(120, Math.floor(Number.isFinite(rawMonths) ? rawMonths : 0)));
-      const days = Math.max(0, Math.min(365, Math.floor(Number.isFinite(rawDays) ? rawDays : 0)));
-      if (months === 0 && days === 0) {
-        showToast('Enter at least 1 month or 1 day', 'danger');
-        return;
-      }
-      const nextRetention: TrashRetentionConfig = { enabled: true, months, days };
-      setTrashRetention(nextRetention);
-      showToast(`Trash auto-delete set to ${formatTrashRetentionDuration(nextRetention)}`);
-    },
-    [showToast]
-  );
-
-  const disableTrashRetention = useCallback(() => {
-    setTrashRetention((prev) => ({
-      ...prev,
-      enabled: false,
-    }));
-    showToast('Trash auto-delete turned off');
-  }, [showToast]);
 
   const restorePurchase = useCallback(
     async (transactionId?: string): Promise<{ restored: boolean; message: string }> => {
@@ -1064,14 +985,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
 
   const setTheme = useCallback((nextTheme: ThemePreference) => {
     setThemeState(nextTheme);
-    if (nextTheme === 'system') {
-      setPaletteState(null);
-    }
-  }, []);
-
-  const setPalette = useCallback((nextPalette: ThemePalette) => {
-    setThemeState(nextPalette === 'midnight-luxury' ? 'dark' : 'light');
-    setPaletteState(nextPalette);
   }, []);
 
   const setNoteFontSize = useCallback((size: NoteFontSize) => {
@@ -1261,46 +1174,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
       );
     },
     [biometryLabel, canUseNoteLock, noteLockMethod, requestUpgrade, showToast]
-  );
-
-  const updateNotifications = useCallback(
-    (patch: Partial<NotificationSettings>) => {
-      const next = { ...notifications, ...patch };
-      setNotifications(next);
-
-      const turningOnSchedule = patch.dailyReminder === true || patch.weeklyDigest === true;
-      void syncLocalNotifications(next, turningOnSchedule).then(({ permissionGranted }) => {
-        if (turningOnSchedule && !permissionGranted) {
-          setNotifications((prev) => ({
-            ...prev,
-            ...(patch.dailyReminder === true ? { dailyReminder: false } : {}),
-            ...(patch.weeklyDigest === true ? { weeklyDigest: false } : {}),
-          }));
-          showToast('Notification permission is required', 'danger');
-          return;
-        }
-
-        if (patch.dailyReminder === true) {
-          showToast('Daily reminder scheduled for 8:00 PM');
-        } else if (patch.dailyReminder === false) {
-          showToast('Daily reminder turned off');
-        } else if (patch.weeklyDigest === true) {
-          showToast('Weekly recap reminder enabled');
-        } else if (patch.weeklyDigest === false) {
-          showToast('Weekly recap reminder turned off');
-        } else if (patch.subtleSounds === true) {
-          if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-            try {
-              navigator.vibrate(12);
-            } catch {
-              // Ignore vibration errors
-            }
-          }
-          showToast('Subtle haptic feedback enabled');
-        }
-      });
-    },
-    [notifications, showToast]
   );
 
   const addRecentSearch = useCallback((query: string) => {
@@ -1657,8 +1530,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     folders,
     theme,
     setTheme,
-    palette,
-    setPalette,
     noteFontSize,
     setNoteFontSize,
     isPremium,
@@ -1702,17 +1573,12 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     unlockNoteSession,
     lockNoteSession,
     toggleLockNote,
-    notifications,
-    updateNotifications,
     account,
     authLoading,
     authError,
     billingBusy,
     signInGoogleAccount,
     signOutGoogleAccount,
-    trashRetention,
-    updateTrashRetention,
-    disableTrashRetention,
     restorePurchase,
     recentSearches,
     addRecentSearch,

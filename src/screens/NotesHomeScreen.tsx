@@ -1,9 +1,6 @@
 import React, { useMemo, useRef, useState, useEffect } from 'react';
 import {
-  AlarmClock,
   Archive,
-  Bell,
-  CalendarDays,
   Check,
   ChevronRight,
   FileText,
@@ -20,7 +17,6 @@ import {
   SquarePen,
   Trash2,
   User,
-  Vibrate,
   X,
 } from 'lucide-react';
 import { FolderNameDialog, InfoSheetDialog } from '../components/ConfirmDialog';
@@ -52,7 +48,6 @@ export function NotesHomeScreen() {
     appControlsConfig,
     account,
     theme,
-    palette,
     canUseNoteLock,
     notePin,
     setNotePin,
@@ -61,13 +56,10 @@ export function NotesHomeScreen() {
     disableNoteLock,
     biometricSupported,
     biometryLabel,
-    notifications,
-    updateNotifications,
     showToast,
   } = useNotes();
   const [selectedFilter, setSelectedFilter] = useState<string>('all');
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [notifOpen, setNotifOpen] = useState(false);
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const [pinSheetOpen, setPinSheetOpen] = useState(false);
   const [biometricBusy, setBiometricBusy] = useState(false);
@@ -100,13 +92,7 @@ export function NotesHomeScreen() {
   }, [account.photoUrl]);
 
   const themeLabel =
-    theme !== 'system' && palette === 'classic-warm'
-      ? 'Classic Warm'
-      : theme !== 'system' && palette === 'midnight-luxury'
-      ? 'Midnight Luxury'
-      : theme !== 'system' && palette === 'botanical-sage'
-      ? 'Botanical Sage'
-      : 'System';
+    theme === 'light' ? 'Light' : theme === 'dark' ? 'Dark' : 'System';
 
   const handleNotePinClick = () => {
     if (!canUseNoteLock) {
@@ -685,7 +671,7 @@ export function NotesHomeScreen() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[14px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                      Appearance
+                      Theme
                     </span>
                     <span className="block text-[11.5px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
                       {themeLabel}
@@ -720,31 +706,6 @@ export function NotesHomeScreen() {
                         : noteLockMethod === 'pin' && notePin
                         ? '4-Digit PIN'
                         : 'Off'}
-                    </span>
-                  </span>
-                </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
-              </button>
-
-              <button
-                type="button"
-                tabIndex={drawerOpen ? 0 : -1}
-                onClick={() => {
-                  setDrawerOpen(false);
-                  setNotifOpen(true);
-                }}
-                className="flex w-full min-h-[58px] items-center justify-between gap-2.5 px-3.5 py-2.5 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-3 min-w-0 flex-1">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                    <Bell className="h-4 w-4" strokeWidth={1.85} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[14px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                      Notifications
-                    </span>
-                    <span className="block text-[11.5px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                      Reminders &amp; haptics
                     </span>
                   </span>
                 </span>
@@ -855,72 +816,6 @@ export function NotesHomeScreen() {
         onSuccess={(newPin) => setNotePin(newPin)}
         onClose={() => setPinDialogOpen(false)}
       />
-
-      <InfoSheetDialog
-        open={notifOpen}
-        title="Notification Preferences"
-        onClose={() => setNotifOpen(false)}
-      >
-        <div className="divide-y divide-[var(--divider)]">
-          {[
-            {
-              key: 'dailyReminder' as const,
-              title: 'Daily Writing Reminder',
-              desc: 'Gentle evening prompt to capture daily notes',
-              icon: AlarmClock,
-            },
-            {
-              key: 'weeklyDigest' as const,
-              title: 'Weekly Archive Summary',
-              desc: 'Recap of newly created and pinned notes',
-              icon: CalendarDays,
-            },
-            {
-              key: 'subtleSounds' as const,
-              title: 'Subtle Haptic Feedback',
-              desc: 'Soft tactile response on checklist completion',
-              icon: Vibrate,
-            },
-          ].map((item) => {
-            const Icon = item.icon;
-            const enabled = notifications[item.key];
-            return (
-              <div key={item.key} className="flex items-center justify-between gap-3.5 py-3.5">
-                <div className="flex items-center gap-3 min-w-0">
-                  <span
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors ${
-                      enabled
-                        ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)]'
-                        : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    <Icon className="h-4.5 w-4.5" strokeWidth={1.9} />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-[var(--text-primary)]">{item.title}</p>
-                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">{item.desc}</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={enabled}
-                  onClick={() => updateNotifications({ [item.key]: !enabled })}
-                  className={`relative h-7 w-12 shrink-0 rounded-full transition-colors cursor-pointer ${
-                    enabled ? 'bg-[var(--accent-primary)]' : 'bg-[var(--divider)]'
-                  }`}
-                >
-                  <span
-                    className={`absolute top-1 left-1 h-5 w-5 rounded-full bg-white transition-transform ${
-                      enabled ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </InfoSheetDialog>
 
       <FolderNameDialog
         open={newFolderOpen}

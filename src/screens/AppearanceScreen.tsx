@@ -1,5 +1,5 @@
 import React, { useCallback, useRef } from 'react';
-import { ChevronLeft, Leaf, MoonStar, Sparkles, SunMoon } from 'lucide-react';
+import { ChevronLeft, MoonStar, Sun, SunMoon } from 'lucide-react';
 import { NavigationShell } from '../components/NavigationShell';
 import { useNotes } from '../context/NotesContext';
 import { NOTE_FONT_SIZE_MAX, NOTE_FONT_SIZE_MIN } from '../types/notes';
@@ -13,8 +13,6 @@ export function AppearanceScreen() {
   const {
     theme,
     setTheme,
-    palette,
-    setPalette,
     noteFontSize,
     setNoteFontSize,
     goBack,
@@ -22,9 +20,8 @@ export function AppearanceScreen() {
 
   const trackRef = useRef<HTMLDivElement | null>(null);
   const isSystemActive = theme === 'system';
-  const isClassicWarmActive = !isSystemActive && palette === 'classic-warm';
-  const isMidnightLuxuryActive = !isSystemActive && palette === 'midnight-luxury';
-  const isBotanicalSageActive = !isSystemActive && palette === 'botanical-sage';
+  const isLightActive = theme === 'light';
+  const isDarkActive = theme === 'dark';
 
   const clampedSize = Math.min(
     NOTE_FONT_SIZE_MAX,
@@ -88,13 +85,13 @@ export function AppearanceScreen() {
             <ChevronLeft className="h-5 w-5" strokeWidth={2} />
           </button>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-            Appearance
+            Theme
           </h1>
         </div>
       </header>
 
       <section className="px-5 sm:px-8 pt-3 pb-12 space-y-6">
-        {/* Theme Mode: System button only */}
+        {/* Theme Mode: System, Light, Dark */}
         <div>
           <h2 className="px-1 mb-2.5 text-xs font-semibold text-[var(--text-secondary)]">
             Theme Mode
@@ -129,82 +126,55 @@ export function AppearanceScreen() {
 
             <button
               type="button"
-              onClick={() => setPalette('classic-warm')}
-              aria-pressed={isClassicWarmActive}
+              onClick={() => setTheme('light')}
+              aria-pressed={isLightActive}
               className={`relative flex min-h-[90px] sm:min-h-[96px] flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3.5 text-center transition-all cursor-pointer ${
-                isClassicWarmActive
+                isLightActive
                   ? 'bg-[var(--accent-soft)] border-[var(--accent-primary)] shadow-sm'
                   : 'bg-[var(--bg-card)] border-[var(--card-border)] hover:border-[var(--accent-primary)]/70 shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
               }`}
             >
-              <Sparkles
+              <Sun
                 className={`h-6 w-6 shrink-0 ${
-                  isClassicWarmActive ? 'text-[var(--accent-primary)]' : 'text-[#D6AD3A]'
+                  isLightActive ? 'text-[var(--accent-primary)]' : 'text-[#73977B]'
                 }`}
-                strokeWidth={isClassicWarmActive ? 2.1 : 1.85}
+                strokeWidth={isLightActive ? 2.1 : 1.85}
               />
               <span
                 className={`text-xs leading-tight tracking-tight ${
-                  isClassicWarmActive
+                  isLightActive
                     ? 'font-semibold text-[var(--accent-primary)]'
                     : 'font-medium text-[var(--text-primary)]'
                 }`}
               >
-                Classic Warm
+                Light
               </span>
             </button>
 
             <button
               type="button"
-              onClick={() => setPalette('midnight-luxury')}
-              aria-pressed={isMidnightLuxuryActive}
+              onClick={() => setTheme('dark')}
+              aria-pressed={isDarkActive}
               className={`relative flex min-h-[90px] sm:min-h-[96px] flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3.5 text-center transition-all cursor-pointer ${
-                isMidnightLuxuryActive
+                isDarkActive
                   ? 'bg-[var(--accent-soft)] border-[var(--accent-primary)] shadow-sm'
                   : 'bg-[var(--bg-card)] border-[var(--card-border)] hover:border-[var(--accent-primary)]/70 shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
               }`}
             >
               <MoonStar
                 className={`h-6 w-6 shrink-0 ${
-                  isMidnightLuxuryActive ? 'text-[var(--accent-primary)]' : 'text-[#D9B65B]'
+                  isDarkActive ? 'text-[var(--accent-primary)]' : 'text-[#D9B65B]'
                 }`}
-                strokeWidth={isMidnightLuxuryActive ? 2.1 : 1.85}
+                strokeWidth={isDarkActive ? 2.1 : 1.85}
               />
               <span
                 className={`text-xs leading-tight tracking-tight ${
-                  isMidnightLuxuryActive
+                  isDarkActive
                     ? 'font-semibold text-[var(--accent-primary)]'
                     : 'font-medium text-[var(--text-primary)]'
                 }`}
               >
-                Midnight Luxury
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setPalette('botanical-sage')}
-              aria-pressed={isBotanicalSageActive}
-              className={`relative flex min-h-[90px] sm:min-h-[96px] flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3.5 text-center transition-all cursor-pointer ${
-                isBotanicalSageActive
-                  ? 'bg-[var(--accent-soft)] border-[var(--accent-primary)] shadow-sm'
-                  : 'bg-[var(--bg-card)] border-[var(--card-border)] hover:border-[var(--accent-primary)]/70 shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
-              }`}
-            >
-              <Leaf
-                className={`h-6 w-6 shrink-0 ${
-                  isBotanicalSageActive ? 'text-[var(--accent-primary)]' : 'text-[#73977B]'
-                }`}
-                strokeWidth={isBotanicalSageActive ? 2.1 : 1.85}
-              />
-              <span
-                className={`text-xs leading-tight tracking-tight ${
-                  isBotanicalSageActive
-                    ? 'font-semibold text-[var(--accent-primary)]'
-                    : 'font-medium text-[var(--text-primary)]'
-                }`}
-              >
-                Botanical Sage
+                Dark
               </span>
             </button>
           </div>

@@ -30,7 +30,7 @@ const FAQS = [
   },
   {
     q: 'How do themes and Dark Mode work?',
-    a: 'The app automatically matches your device Light and Dark mode. Go to Settings → Appearance to choose a theme style under Theme Mode and adjust your note text size.',
+    a: 'The app automatically matches your device Light and Dark mode. Go to Settings → Theme to choose a theme style under Theme Mode and adjust your note text size.',
   },
 ];
 

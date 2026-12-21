@@ -27,8 +27,6 @@ export type EditorCursorTarget =
 
 export type ThemePreference = 'light' | 'dark' | 'system';
 
-export type ThemePalette = 'classic-warm' | 'midnight-luxury' | 'botanical-sage';
-
 export const NOTE_FONT_SIZE_MIN = 12;
 export const NOTE_FONT_SIZE_MAX = 24;
 export const NOTE_FONT_SIZE_DEFAULT = 16;
@@ -124,12 +122,6 @@ export interface CvData {
   declarationDate: string;
 }
 
-export interface NotificationSettings {
-  dailyReminder: boolean;
-  weeklyDigest: boolean;
-  subtleSounds: boolean;
-}
-
 export interface UserAccount {
   uid?: string;
   name: string;
@@ -153,12 +145,6 @@ export interface PreviewModeConfig {
   days: number;
   updatedAt: string;
   updatedBy?: string;
-}
-
-export interface TrashRetentionConfig {
-  enabled: boolean;
-  months: number;
-  days: number;
 }
 
 export interface SupportMessage {
