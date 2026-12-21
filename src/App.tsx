@@ -21,8 +21,6 @@ import { OnboardingScreen } from './screens/OnboardingScreen';
 import { NotesHomeScreen } from './screens/NotesHomeScreen';
 import { NoteEditorScreen } from './screens/NoteEditorScreen';
 import { NoteDetailsScreen } from './screens/NoteDetailsScreen';
-import { AllNotesScreen } from './screens/AllNotesScreen';
-import { PinnedNotesScreen } from './screens/PinnedNotesScreen';
 import { FavoriteNotesScreen } from './screens/FavoriteNotesScreen';
 import { FoldersScreen } from './screens/FoldersScreen';
 import { FolderDetailsScreen } from './screens/FolderDetailsScreen';
@@ -170,10 +168,6 @@ function ScreenRouter() {
         return <NoteEditorScreen mode="edit" />;
       case 'note-details':
         return <NoteDetailsScreen />;
-      case 'all-notes':
-        return <AllNotesScreen />;
-      case 'pinned-notes':
-        return <PinnedNotesScreen />;
       case 'favorites':
         return <FavoriteNotesScreen />;
       case 'folders':

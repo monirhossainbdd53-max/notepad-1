@@ -9,7 +9,6 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
-import { BulkActionBar, useBulkSelection } from '../components/BulkActionBar';
 import { ConfirmDialog, FolderNameDialog } from '../components/ConfirmDialog';
 import { NavigationShell } from '../components/NavigationShell';
 import { NoteCard } from '../components/NoteCard';
@@ -52,9 +51,6 @@ export function FolderDetailsScreen() {
     [activeNotes, folder]
   );
 
-  const visibleNoteIds = useMemo(() => folderNotes.map((n) => n.id), [folderNotes]);
-  const bulk = useBulkSelection(visibleNoteIds);
-
   if (!folder) {
     return (
       <NavigationShell showMobileTabs>
@@ -86,7 +82,7 @@ export function FolderDetailsScreen() {
   return (
     <NavigationShell
       showMobileTabs
-      showFab={!bulk.selectionMode}
+      showFab
       fabFolderId={folder.id}
     >
       <header className="sticky top-0 z-20 ios-glass-header px-4 sm:px-8 pt-5 pb-3">
@@ -207,26 +203,12 @@ export function FolderDetailsScreen() {
                 note={note}
                 folder={folder}
                 showFolderName={false}
-                selectionMode={bulk.selectionMode}
-                selected={bulk.isSelected(note.id)}
-                onLongPress={() => bulk.startSelection(note.id)}
-                onClick={() =>
-                  bulk.selectionMode
-                    ? bulk.toggleSelect(note.id)
-                    : navigate('note-details', { noteId: note.id })
-                }
+                onClick={() => navigate('note-details', { noteId: note.id })}
               />
             ))}
           </div>
         )}
       </section>
-
-      <BulkActionBar
-        selectedIds={bulk.selectedIds}
-        allSelected={bulk.allSelected}
-        onToggleSelectAll={bulk.toggleSelectAll}
-        onClear={bulk.clearSelection}
-      />
 
       <FolderNameDialog
         open={renameOpen}

@@ -744,52 +744,6 @@ function buildSingleNoteTextContent(note: Note, folderName: string): string {
   ].join('\n');
 }
 
-export async function exportNotesAsTextZip(
-  notes: Note[],
-  folders: Folder[],
-  options?: { destination?: FileDownloadDestination; preferSilentDocuments?: boolean }
-): Promise<{ count: number; fileName: string; mode: ExportResultMode }> {
-  const exportable = notes.filter((n) => !n.isDeleted);
-  if (exportable.length === 0) {
-    throw new Error('No notes available to export.');
-  }
-
-  if (options?.destination === 'drive') {
-    await ensureDriveAccessToken();
-  }
-
-  const folderMap = new Map(folders.map((f) => [f.id, f.name]));
-  const zip = new JSZip();
-  const usedNames = new Set<string>();
-
-  exportable.forEach((note, index) => {
-    const baseName = sanitizeFileName(note.title, `Note ${index + 1}`);
-    const fileName = createUniqueFileName(baseName, 'txt', usedNames);
-    const folderName = folderMap.get(note.folderId) || 'Notes';
-    const content = buildSingleNoteTextContent(note, folderName);
-
-    zip.file(fileName, `\uFEFF${content}`);
-  });
-
-  const dateTag = new Date().toISOString().slice(0, 10);
-  const fileName = `note-text-${dateTag}.zip`;
-  const zipBytes = await zip.generateAsync({
-    type: 'uint8array',
-    compression: 'DEFLATE',
-    compressionOptions: { level: 6 },
-  });
-
-  const delivery = await deliverExportBytes({
-    bytes: zipBytes,
-    fileName,
-    mimeType: 'application/zip',
-    destination: options?.destination,
-    preferSilentDocuments: options?.preferSilentDocuments,
-  });
-
-  return { count: exportable.length, fileName, mode: delivery.mode };
-}
-
 export async function exportNotesAsPdfZip(
   notes: Note[],
   folders: Folder[],

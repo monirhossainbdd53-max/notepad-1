@@ -5,8 +5,6 @@ export type ScreenName =
   | 'create-note'
   | 'edit-note'
   | 'note-details'
-  | 'all-notes'
-  | 'pinned-notes'
   | 'favorites'
   | 'folders'
   | 'folder-details'
@@ -139,7 +137,6 @@ export interface UserAccount {
   photoUrl?: string;
   emailVerified?: boolean;
   isGuest?: boolean;
-  lastDriveBackupAt?: string;
   lastTransactionId?: string;
   premiumExpiresAt?: string;
 }
@@ -156,14 +153,6 @@ export interface PreviewModeConfig {
   days: number;
   updatedAt: string;
   updatedBy?: string;
-}
-
-export interface AutoBackupSchedule {
-  enabled: boolean;
-  months: number;
-  days: number;
-  lastBackupAt?: string;
-  nextBackupAt?: string;
 }
 
 export interface TrashRetentionConfig {

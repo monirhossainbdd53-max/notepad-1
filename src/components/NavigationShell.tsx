@@ -3,8 +3,6 @@ import {
   Archive,
   Crown,
   FileText,
-  Layers,
-  Pin,
   Plus,
   Search,
   Settings,
@@ -40,7 +38,6 @@ export function NavigationShell({
     screen,
     navigate,
     activeNotes,
-    pinnedNotes,
     favoriteNotes,
     archivedNotes,
     trashedNotes,
@@ -74,8 +71,6 @@ export function NavigationShell({
     count?: number;
   }[] = [
     { id: 'home', label: 'Notes', icon: FileText, count: activeNotes.length },
-    { id: 'all-notes', label: 'All Notes', icon: Layers, count: activeNotes.length },
-    { id: 'pinned-notes', label: 'Pinned', icon: Pin, count: pinnedNotes.length },
     { id: 'favorites', label: 'Favorites', icon: Star, count: favoriteNotes.length },
     { id: 'archive', label: 'Archived', icon: Archive, count: archivedNotes.length },
     { id: 'trash', label: 'Trash', icon: Trash2, count: trashedNotes.length },
@@ -83,12 +78,7 @@ export function NavigationShell({
 
   const isTabActive = (tabId: ScreenName) => {
     if (tabId === 'home') {
-      return (
-        screen === 'home' ||
-        screen === 'all-notes' ||
-        screen === 'pinned-notes' ||
-        screen === 'cv-generator'
-      );
+      return screen === 'home' || screen === 'cv-generator';
     }
     if (tabId === 'settings') {
       return (

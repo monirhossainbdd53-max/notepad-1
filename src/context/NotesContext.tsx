@@ -15,7 +15,6 @@ import {
 import {
   AboutAppConfig,
   AppControlsConfig,
-  AutoBackupSchedule,
   EditorCursorTarget,
   Folder,
   Note,
@@ -35,7 +34,6 @@ import {
   TrashRetentionConfig,
   UserAccount,
 } from '../types/notes';
-import { exportNotesAsPdfZip } from '../utils/exportNotesZip';
 import {
   DEFAULT_TRASH_RETENTION,
   formatTrashRetentionDuration,
@@ -45,10 +43,8 @@ import {
 } from '../utils/noteHelpers';
 import {
   initFirebaseAuth,
-  restoreDriveBackup,
   signInWithGoogle,
   signOutGoogle,
-  uploadDriveBackup,
 } from '../services/googleAuthDrive';
 import { syncLocalNotifications } from '../utils/notificationHelper';
 import {
@@ -102,7 +98,6 @@ interface PersistedState {
   recentSearches: string[];
   hasOnboarded: boolean;
   previewStartedAt: number;
-  autoBackup: AutoBackupSchedule;
   trashRetention: TrashRetentionConfig;
   seededDefaultStoryV1: boolean;
 }
@@ -125,17 +120,6 @@ function ensureSystemFolders(folders: Folder[]): Folder[] {
     return f;
   });
   return found ? normalized : [...normalized, cvTemplate];
-}
-
-function computeNextAutoBackupIso(from: Date, months: number, days: number): string {
-  const next = new Date(from.getTime());
-  if (months > 0) {
-    next.setMonth(next.getMonth() + months);
-  }
-  if (days > 0) {
-    next.setDate(next.getDate() + days);
-  }
-  return next.toISOString();
 }
 
 interface NavigateOptions {
@@ -198,7 +182,6 @@ interface NotesContextValue {
     next: Pick<AppControlsConfig, 'freeLimits' | 'announcement' | 'premiumControls'>
   ) => Promise<boolean>;
   canUseNoteLock: boolean;
-  canUseDriveBackup: boolean;
   canCreateNote: boolean;
   canCreateFolder: boolean;
   maxImagesAllowed: number;
@@ -221,15 +204,9 @@ interface NotesContextValue {
   account: UserAccount;
   authLoading: boolean;
   authError: string | null;
-  driveBusy: boolean;
   billingBusy: boolean;
   signInGoogleAccount: () => Promise<void>;
   signOutGoogleAccount: () => Promise<void>;
-  backupToGoogleDrive: () => Promise<boolean>;
-  restoreFromGoogleDrive: () => Promise<boolean>;
-  autoBackup: AutoBackupSchedule;
-  updateAutoBackupSchedule: (months: number, days: number) => void;
-  disableAutoBackupSchedule: () => void;
   trashRetention: TrashRetentionConfig;
   updateTrashRetention: (months: number, days: number) => void;
   disableTrashRetention: () => void;
@@ -246,10 +223,6 @@ interface NotesContextValue {
   archiveNote: (id: string) => void;
   restoreArchivedNote: (id: string) => void;
   deleteNote: (id: string) => void;
-  bulkMoveNotes: (ids: string[], folderId: string) => void;
-  bulkArchiveNotes: (ids: string[]) => void;
-  bulkRestoreArchivedNotes: (ids: string[]) => void;
-  bulkDeleteNotes: (ids: string[]) => void;
   restoreDeletedNote: (id: string) => void;
   permanentlyDeleteNote: (id: string) => void;
   emptyTrash: () => void;
@@ -283,11 +256,6 @@ const defaultPersistedState: PersistedState = {
   recentSearches: INITIAL_RECENT_SEARCHES,
   hasOnboarded: false,
   previewStartedAt: Date.now(),
-  autoBackup: {
-    enabled: true,
-    months: 1,
-    days: 1,
-  },
   trashRetention: { ...DEFAULT_TRASH_RETENTION },
   seededDefaultStoryV1: true,
 };
@@ -300,12 +268,6 @@ function loadInitialState(): PersistedState {
       return {
         ...defaultPersistedState,
         previewStartedAt: fallbackNow,
-        autoBackup: {
-          enabled: true,
-          months: 1,
-          days: 1,
-          nextBackupAt: computeNextAutoBackupIso(new Date(fallbackNow), 1, 1),
-        },
       };
     }
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
@@ -400,39 +362,6 @@ function loadInitialState(): PersistedState {
         : defaultPersistedState.recentSearches,
       hasOnboarded: Boolean(parsed.hasOnboarded),
       previewStartedAt,
-      autoBackup: (() => {
-        const rawAuto = parsed.autoBackup;
-        const rawMonths = Math.max(0, Math.floor(Number(rawAuto?.months) || 0));
-        const rawDays = Math.max(0, Math.floor(Number(rawAuto?.days) || 0));
-        const isUntouchedLegacy =
-          !rawAuto ||
-          (!rawAuto.enabled &&
-            rawMonths === 0 &&
-            rawDays === 0 &&
-            !rawAuto.lastBackupAt &&
-            !rawAuto.nextBackupAt);
-        if (isUntouchedLegacy) {
-          return {
-            enabled: true,
-            months: 1,
-            days: 1,
-            nextBackupAt: computeNextAutoBackupIso(new Date(fallbackNow), 1, 1),
-          };
-        }
-        return {
-          enabled: Boolean(rawAuto?.enabled),
-          months: rawMonths,
-          days: rawDays,
-          lastBackupAt:
-            typeof rawAuto?.lastBackupAt === 'string'
-              ? rawAuto.lastBackupAt
-              : undefined,
-          nextBackupAt:
-            typeof rawAuto?.nextBackupAt === 'string'
-              ? rawAuto.nextBackupAt
-              : undefined,
-        };
-      })(),
       trashRetention: loadedTrashRetention,
       seededDefaultStoryV1: true,
     };
@@ -440,12 +369,6 @@ function loadInitialState(): PersistedState {
     return {
       ...defaultPersistedState,
       previewStartedAt: fallbackNow,
-      autoBackup: {
-        enabled: true,
-        months: 1,
-        days: 1,
-        nextBackupAt: computeNextAutoBackupIso(new Date(fallbackNow), 1, 1),
-      },
     };
   }
 }
@@ -486,7 +409,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   const [recentSearches, setRecentSearches] = useState<string[]>(initial.recentSearches);
   const [hasOnboarded, setHasOnboarded] = useState<boolean>(initial.hasOnboarded);
   const [previewStartedAt] = useState<number>(initial.previewStartedAt);
-  const [autoBackup, setAutoBackup] = useState<AutoBackupSchedule>(initial.autoBackup);
   const [trashRetention, setTrashRetention] = useState<TrashRetentionConfig>(
     initial.trashRetention
   );
@@ -512,7 +434,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   const [adminSaving, setAdminSaving] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [driveBusy, setDriveBusy] = useState(false);
   const [billingBusy, setBillingBusy] = useState(false);
 
   const [history, setHistory] = useState<HistoryEntry[]>([
@@ -554,7 +475,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
         recentSearches,
         hasOnboarded,
         previewStartedAt,
-        autoBackup,
         trashRetention,
         seededDefaultStoryV1: true,
       };
@@ -576,7 +496,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     recentSearches,
     hasOnboarded,
     previewStartedAt,
-    autoBackup,
     trashRetention,
   ]);
 
@@ -623,8 +542,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
 
   const canUseNoteLock =
     isPremium || !appControlsConfig.premiumControls.features.noteLock;
-  const canUseDriveBackup =
-    isPremium || !appControlsConfig.premiumControls.features.driveBackup;
 
   useEffect(() => {
     const root = document.documentElement;
@@ -924,99 +841,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     setUpgradePromptReason(null);
   }, []);
 
-  const backupToGoogleDrive = useCallback(async (): Promise<boolean> => {
-    if (!canUseDriveBackup) {
-      requestUpgrade(`Google Drive cloud backup & restore is a ${APP_CONFIG.premiumName} feature.`);
-      return false;
-    }
-    setDriveBusy(true);
-    try {
-      const result = await uploadDriveBackup({
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        accountEmail: account.email || undefined,
-        notes,
-        folders,
-      });
-      setAccount((prev) => ({ ...prev, lastDriveBackupAt: result.modifiedTime }));
-      showToast('Backed up to Google Drive');
-      return true;
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'Google Drive backup failed',
-        'danger'
-      );
-      return false;
-    } finally {
-      setDriveBusy(false);
-    }
-  }, [account.email, canUseDriveBackup, folders, notes, requestUpgrade, showToast]);
-
-  const restoreFromGoogleDrive = useCallback(async (): Promise<boolean> => {
-    if (!canUseDriveBackup) {
-      requestUpgrade(`Google Drive cloud backup & restore is a ${APP_CONFIG.premiumName} feature.`);
-      return false;
-    }
-    setDriveBusy(true);
-    try {
-      const payload = await restoreDriveBackup();
-      setNotes(payload.notes);
-      setFolders(ensureSystemFolders(payload.folders));
-      setAccount((prev) => ({ ...prev, lastDriveBackupAt: payload.exportedAt }));
-      showToast(`Restored ${payload.notes.length} notes from Google Drive`);
-      return true;
-    } catch (err) {
-      showToast(
-        err instanceof Error ? err.message : 'Google Drive restore failed',
-        'danger'
-      );
-      return false;
-    } finally {
-      setDriveBusy(false);
-    }
-  }, [canUseDriveBackup, requestUpgrade, showToast]);
-
-  const notesRef = useRef<Note[]>(notes);
-  notesRef.current = notes;
-  const foldersRef = useRef<Folder[]>(folders);
-  foldersRef.current = folders;
-  const autoBackupRunningRef = useRef(false);
-
-  const updateAutoBackupSchedule = useCallback(
-    (rawMonths: number, rawDays: number) => {
-      const months = Math.max(0, Math.floor(Number.isFinite(rawMonths) ? rawMonths : 0));
-      const days = Math.max(0, Math.floor(Number.isFinite(rawDays) ? rawDays : 0));
-      if (months === 0 && days === 0) {
-        showToast('Enter at least 1 month or 1 day', 'danger');
-        return;
-      }
-      const nextBackupAt = computeNextAutoBackupIso(new Date(), months, days);
-      setAutoBackup((prev) => ({
-        ...prev,
-        enabled: true,
-        months,
-        days,
-        nextBackupAt,
-      }));
-      const parts: string[] = [];
-      if (months > 0) parts.push(`${months} ${months === 1 ? 'month' : 'months'}`);
-      if (days > 0) parts.push(`${days} ${days === 1 ? 'day' : 'days'}`);
-      showToast(`Auto PDF backup set for every ${parts.join(' ')}`);
-    },
-    [showToast]
-  );
-
-  const disableAutoBackupSchedule = useCallback(() => {
-    setAutoBackup((prev) => ({
-      ...prev,
-      enabled: false,
-      months: prev.months > 0 || prev.days > 0 ? prev.months : 1,
-      days: prev.months > 0 || prev.days > 0 ? prev.days : 1,
-      nextBackupAt: undefined,
-    }));
-    showToast('Auto backup turned off');
-  }, [showToast]);
-
   const updateTrashRetention = useCallback(
     (rawMonths: number, rawDays: number) => {
       const months = Math.max(0, Math.min(120, Math.floor(Number.isFinite(rawMonths) ? rawMonths : 0)));
@@ -1039,99 +863,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     }));
     showToast('Trash auto-delete turned off');
   }, [showToast]);
-
-  useEffect(() => {
-    if (!autoBackup.enabled || (autoBackup.months <= 0 && autoBackup.days <= 0)) {
-      return;
-    }
-
-    const nextIso =
-      autoBackup.nextBackupAt ||
-      computeNextAutoBackupIso(new Date(), autoBackup.months, autoBackup.days);
-    const targetMs = new Date(nextIso).getTime();
-
-    if (!Number.isFinite(targetMs)) {
-      setAutoBackup((prev) => ({
-        ...prev,
-        nextBackupAt: computeNextAutoBackupIso(new Date(), prev.months, prev.days),
-      }));
-      return;
-    }
-
-    const triggerIfDue = () => {
-      if (Date.now() < targetMs || autoBackupRunningRef.current) return;
-      autoBackupRunningRef.current = true;
-      const exportable = notesRef.current.filter((n) => !n.isDeleted);
-      const nextSchedule = computeNextAutoBackupIso(
-        new Date(),
-        autoBackup.months,
-        autoBackup.days
-      );
-
-      if (exportable.length === 0) {
-        setAutoBackup((prev) => ({
-          ...prev,
-          nextBackupAt: nextSchedule,
-        }));
-        autoBackupRunningRef.current = false;
-        return;
-      }
-
-      void exportNotesAsPdfZip(notesRef.current, foldersRef.current, {
-        preferSilentDocuments: true,
-      })
-        .then((res) => {
-          const completedAt = new Date().toISOString();
-          setAutoBackup((prev) => ({
-            ...prev,
-            lastBackupAt: completedAt,
-            nextBackupAt: computeNextAutoBackupIso(
-              new Date(),
-              prev.months,
-              prev.days
-            ),
-          }));
-          showToast(
-            res.mode === 'saved'
-              ? `Auto PDF backup saved (${res.count} notes)`
-              : `Auto PDF backup ready (${res.count} notes)`
-          );
-        })
-        .catch(() => {
-          // Retry on next app open if interrupted
-        })
-        .finally(() => {
-          autoBackupRunningRef.current = false;
-        });
-    };
-
-    const remaining = targetMs - Date.now();
-    if (remaining <= 0) {
-      triggerIfDue();
-      return;
-    }
-
-    const timer = window.setTimeout(
-      triggerIfDue,
-      Math.min(remaining + 100, 2147483647)
-    );
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        triggerIfDue();
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [
-    autoBackup.days,
-    autoBackup.enabled,
-    autoBackup.months,
-    autoBackup.nextBackupAt,
-    showToast,
-  ]);
 
   const restorePurchase = useCallback(
     async (transactionId?: string): Promise<{ restored: boolean; message: string }> => {
@@ -1766,128 +1497,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     [notes, showToast]
   );
 
-  const bulkMoveNotes = useCallback(
-    (ids: string[], folderId: string) => {
-      if (ids.length === 0) return;
-      const idSet = new Set(ids);
-      const target = folders.find((f) => f.id === folderId);
-      const nowIso = new Date().toISOString();
-      setNotes((prev) =>
-        prev.map((n) => (idSet.has(n.id) ? { ...n, folderId, updatedAt: nowIso } : n))
-      );
-      if (target) {
-        showToast(
-          ids.length === 1
-            ? `Moved 1 note to ${target.name}`
-            : `Moved ${ids.length} notes to ${target.name}`
-        );
-      }
-    },
-    [folders, showToast]
-  );
-
-  const bulkArchiveNotes = useCallback(
-    (ids: string[]) => {
-      if (ids.length === 0) return;
-      const idSet = new Set(ids);
-      const snapshot = new Map(
-        notes
-          .filter((n) => idSet.has(n.id))
-          .map((n) => [
-            n.id,
-            { isArchived: n.isArchived, isPinned: n.isPinned, updatedAt: n.updatedAt },
-          ])
-      );
-      if (snapshot.size === 0) return;
-      const nowIso = new Date().toISOString();
-      setNotes((prev) =>
-        prev.map((n) =>
-          snapshot.has(n.id)
-            ? { ...n, isArchived: true, isPinned: false, updatedAt: nowIso }
-            : n
-        )
-      );
-      const count = snapshot.size;
-      showToast(
-        count === 1 ? '1 note archived' : `${count} notes archived`,
-        'default',
-        () => {
-          setNotes((prev) =>
-            prev.map((n) => {
-              const prevState = snapshot.get(n.id);
-              return prevState ? { ...n, ...prevState } : n;
-            })
-          );
-        }
-      );
-    },
-    [notes, showToast]
-  );
-
-  const bulkRestoreArchivedNotes = useCallback(
-    (ids: string[]) => {
-      if (ids.length === 0) return;
-      const idSet = new Set(ids);
-      const nowIso = new Date().toISOString();
-      setNotes((prev) =>
-        prev.map((n) =>
-          idSet.has(n.id) ? { ...n, isArchived: false, updatedAt: nowIso } : n
-        )
-      );
-      showToast(ids.length === 1 ? '1 note restored' : `${ids.length} notes restored`);
-    },
-    [showToast]
-  );
-
-  const bulkDeleteNotes = useCallback(
-    (ids: string[]) => {
-      if (ids.length === 0) return;
-      const idSet = new Set(ids);
-      const snapshot = new Map(
-        notes
-          .filter((n) => idSet.has(n.id))
-          .map((n) => [
-            n.id,
-            {
-              isDeleted: n.isDeleted,
-              isPinned: n.isPinned,
-              isArchived: n.isArchived,
-              deletedAt: n.deletedAt,
-            },
-          ])
-      );
-      if (snapshot.size === 0) return;
-      const nowIso = new Date().toISOString();
-      setNotes((prev) =>
-        prev.map((n) =>
-          snapshot.has(n.id)
-            ? {
-                ...n,
-                isDeleted: true,
-                isPinned: false,
-                isArchived: false,
-                deletedAt: nowIso,
-              }
-            : n
-        )
-      );
-      const count = snapshot.size;
-      showToast(
-        count === 1 ? '1 note moved to Trash' : `${count} notes moved to Trash`,
-        'default',
-        () => {
-          setNotes((prev) =>
-            prev.map((n) => {
-              const prevState = snapshot.get(n.id);
-              return prevState ? { ...n, ...prevState } : n;
-            })
-          );
-        }
-      );
-    },
-    [notes, showToast]
-  );
-
   const restoreDeletedNote = useCallback(
     (id: string) => {
       setNotes((prev) =>
@@ -2076,7 +1685,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     appControlsSaving,
     updateAdminAppControlsConfig,
     canUseNoteLock,
-    canUseDriveBackup,
     canCreateNote,
     canCreateFolder,
     maxImagesAllowed,
@@ -2099,15 +1707,9 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     account,
     authLoading,
     authError,
-    driveBusy,
     billingBusy,
     signInGoogleAccount,
     signOutGoogleAccount,
-    backupToGoogleDrive,
-    restoreFromGoogleDrive,
-    autoBackup,
-    updateAutoBackupSchedule,
-    disableAutoBackupSchedule,
     trashRetention,
     updateTrashRetention,
     disableTrashRetention,
@@ -2124,10 +1726,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     archiveNote,
     restoreArchivedNote,
     deleteNote,
-    bulkMoveNotes,
-    bulkArchiveNotes,
-    bulkRestoreArchivedNotes,
-    bulkDeleteNotes,
     restoreDeletedNote,
     permanentlyDeleteNote,
     emptyTrash,

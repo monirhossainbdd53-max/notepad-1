@@ -5,6 +5,8 @@ import {
   Check,
   CheckSquare,
   Code2,
+  GripHorizontal,
+  GripVertical,
   Heading2,
   Highlighter,
   ImagePlus,
@@ -170,6 +172,198 @@ function getChildNodeRect(node: ChildNode): DOMRect | null {
   return null;
 }
 
+interface TableRowHandleInfo {
+  key: number;
+  row: HTMLTableRowElement;
+  table: HTMLTableElement;
+  top: number;
+  height: number;
+}
+
+interface TableRowHandleRail {
+  key: number;
+  top: number;
+  left: number;
+  height: number;
+  canReorder: boolean;
+  handles: TableRowHandleInfo[];
+}
+
+interface RowDropIndicatorState {
+  top: number;
+  left: number;
+  width: number;
+}
+
+interface RowResizeIndicatorState {
+  top: number;
+  left: number;
+  width: number;
+  heightPx: number;
+}
+
+const MIN_TABLE_ROW_HEIGHT = 34;
+const MAX_TABLE_ROW_HEIGHT = 600;
+const ROW_WRAP_HEIGHT_THRESHOLD = 54;
+
+function getDraggableTableRows(table: HTMLTableElement): {
+  container: ParentNode;
+  rows: HTMLTableRowElement[];
+} | null {
+  const tbodies = Array.from(table.querySelectorAll('tbody')).filter(
+    (tb) => tb.closest('table') === table
+  );
+  if (tbodies.length > 0) {
+    const primaryBody = tbodies[0];
+    const rows = Array.from(primaryBody.children).filter(
+      (el): el is HTMLTableRowElement => el.tagName === 'TR'
+    );
+    return { container: primaryBody, rows };
+  }
+
+  const directRows = Array.from(table.querySelectorAll('tr')).filter(
+    (tr) => tr.closest('table') === table && !tr.closest('thead') && !tr.closest('tfoot')
+  );
+  if (directRows.length === 0) return null;
+
+  const firstRow = directRows[0];
+  const hasHeaderCells = Array.from(firstRow.children).some((c) => c.tagName === 'TH');
+  const rows = hasHeaderCells ? directRows.slice(1) : directRows;
+  const container = rows[0]?.parentNode;
+  if (!container) return null;
+  return { container, rows };
+}
+
+interface TableColHandleInfo {
+  key: number;
+  colIndex: number;
+  cell: HTMLTableCellElement;
+  left: number;
+  width: number;
+}
+
+interface TableColHandleRail {
+  key: number;
+  table: HTMLTableElement;
+  top: number;
+  left: number;
+  width: number;
+  headerHeight: number;
+  canReorder: boolean;
+  handles: TableColHandleInfo[];
+}
+
+interface ColDropIndicatorState {
+  top: number;
+  left: number;
+  height: number;
+}
+
+interface ColResizeIndicatorState {
+  top: number;
+  left: number;
+  height: number;
+  widthPx: number;
+}
+
+const MIN_TABLE_COL_WIDTH = 56;
+const MAX_TABLE_COL_WIDTH = 1200;
+
+function getDirectColElements(table: HTMLTableElement): {
+  colgroup: HTMLElement;
+  cols: HTMLTableColElement[];
+} | null {
+  const colgroup = Array.from(table.children).find(
+    (el): el is HTMLElement => el.tagName === 'COLGROUP'
+  );
+  if (!colgroup) return null;
+  const cols = Array.from(colgroup.children).filter(
+    (el): el is HTMLTableColElement => el.tagName === 'COL'
+  );
+  return { colgroup, cols };
+}
+
+function updateTableWidthFromCols(table: HTMLTableElement): void {
+  const cg = getDirectColElements(table);
+  if (!cg || cg.cols.length === 0) return;
+  let total = 0;
+  for (const col of cg.cols) {
+    const w = parseFloat(col.style.width || '');
+    if (Number.isFinite(w) && w > 0) {
+      total += w;
+    } else {
+      return;
+    }
+  }
+  table.style.width = `${Math.round(total)}px`;
+}
+
+function ensureTableColgroup(table: HTMLTableElement): {
+  colgroup: HTMLElement;
+  cols: HTMLTableColElement[];
+  widths: number[];
+} | null {
+  const headerCells = getTableHeaderCells(table);
+  if (headerCells.length === 0) return null;
+
+  let cgInfo = getDirectColElements(table);
+  const existingCols = cgInfo?.cols || [];
+
+  const widths = headerCells.map((cell, idx) => {
+    const measured = Math.round(cell.getBoundingClientRect().width);
+    if (measured > 0) {
+      return Math.max(MIN_TABLE_COL_WIDTH, Math.min(MAX_TABLE_COL_WIDTH, measured));
+    }
+    const parsed = parseFloat(existingCols[idx]?.style.width || '');
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return Math.max(MIN_TABLE_COL_WIDTH, Math.min(MAX_TABLE_COL_WIDTH, Math.round(parsed)));
+    }
+    return 120;
+  });
+
+  const colgroup = cgInfo?.colgroup || document.createElement('colgroup');
+  if (!cgInfo) {
+    table.insertBefore(colgroup, table.firstChild);
+  }
+
+  while (colgroup.children.length > headerCells.length) {
+    colgroup.lastElementChild?.remove();
+  }
+  while (colgroup.children.length < headerCells.length) {
+    colgroup.appendChild(document.createElement('col'));
+  }
+
+  const cols = Array.from(colgroup.children).filter(
+    (el): el is HTMLTableColElement => el.tagName === 'COL'
+  );
+  cols.forEach((col, idx) => {
+    col.style.width = `${widths[idx]}px`;
+  });
+
+  const totalWidth = widths.reduce((sum, w) => sum + w, 0);
+  table.setAttribute('data-custom-widths', 'true');
+  table.style.width = `${totalWidth}px`;
+
+  return { colgroup, cols, widths };
+}
+
+function getTableHeaderCells(table: HTMLTableElement): HTMLTableCellElement[] {
+  const theadRows = Array.from(table.querySelectorAll('thead tr')).filter(
+    (tr) => tr.closest('table') === table
+  );
+  const targetRow =
+    theadRows[0] ||
+    Array.from(table.querySelectorAll('tr')).find((tr) => tr.closest('table') === table);
+  if (!targetRow) return [];
+  return Array.from(targetRow.children).filter(
+    (el): el is HTMLTableCellElement => el.tagName === 'TH' || el.tagName === 'TD'
+  );
+}
+
+function getAllDirectTableRows(table: HTMLTableElement): HTMLTableRowElement[] {
+  return Array.from(table.querySelectorAll('tr')).filter((tr) => tr.closest('table') === table);
+}
+
 export function RichTextEditor({
   title,
   content,
@@ -213,6 +407,100 @@ export function RichTextEditor({
 
   const [dragGhost, setDragGhost] = useState<DragGhostState | null>(null);
   const [dropIndicatorTop, setDropIndicatorTop] = useState<number | null>(null);
+  const [tableRowRails, setTableRowRails] = useState<TableRowHandleRail[]>([]);
+  const [rowDropIndicator, setRowDropIndicator] = useState<RowDropIndicatorState | null>(null);
+  const [rowResizeIndicator, setRowResizeIndicator] = useState<RowResizeIndicatorState | null>(
+    null
+  );
+  const [draggingRowInfo, setDraggingRowInfo] = useState<{ key: number; offsetY: number } | null>(
+    null
+  );
+  const [resizingRowKey, setResizingRowKey] = useState<number | null>(null);
+  const rowIdMapRef = useRef<WeakMap<HTMLTableRowElement, number>>(new WeakMap());
+  const nextRowIdRef = useRef(1);
+  const rowHandlesRafRef = useRef<number | null>(null);
+  const rowResizeSessionRef = useRef<{
+    row: HTMLTableRowElement;
+    rowKey: number;
+    table: HTMLTableElement;
+    wrapEl: HTMLElement;
+    startY: number;
+    lastClientY: number;
+    startScrollTop: number;
+    startHeight: number;
+    currentHeight: number;
+    active: boolean;
+    autoScrollRafId: number | null;
+  } | null>(null);
+  const rowDragSessionRef = useRef<{
+    row: HTMLTableRowElement;
+    rowKey: number;
+    table: HTMLTableElement;
+    wrapEl: HTMLElement;
+    container: ParentNode;
+    siblingRows: HTMLTableRowElement[];
+    originalIndex: number;
+    startX: number;
+    startY: number;
+    lastClientY: number;
+    minTranslateY: number;
+    maxTranslateY: number;
+    active: boolean;
+    insertBeforeRow: HTMLTableRowElement | null;
+    autoScrollRafId: number | null;
+  } | null>(null);
+  const [tableColRails, setTableColRails] = useState<TableColHandleRail[]>([]);
+  const [colDropIndicator, setColDropIndicator] = useState<ColDropIndicatorState | null>(null);
+  const [colResizeIndicator, setColResizeIndicator] = useState<ColResizeIndicatorState | null>(
+    null
+  );
+  const [draggingColInfo, setDraggingColInfo] = useState<{
+    key: number;
+    tableKey: number;
+    offsetX: number;
+  } | null>(null);
+  const [resizingColKey, setResizingColKey] = useState<{ key: number; tableKey: number } | null>(
+    null
+  );
+  const colCellIdMapRef = useRef<WeakMap<HTMLTableCellElement, number>>(new WeakMap());
+  const tableIdMapRef = useRef<WeakMap<HTMLTableElement, number>>(new WeakMap());
+  const nextColIdRef = useRef(1);
+  const nextTableIdRef = useRef(1);
+  const colResizeSessionRef = useRef<{
+    table: HTMLTableElement;
+    tableKey: number;
+    wrapEl: HTMLElement;
+    colKey: number;
+    colIndex: number;
+    colEl: HTMLTableColElement;
+    otherColsWidthSum: number;
+    startX: number;
+    lastClientX: number;
+    startScrollLeft: number;
+    startWidth: number;
+    currentWidth: number;
+    active: boolean;
+    autoScrollRafId: number | null;
+  } | null>(null);
+  const colDragSessionRef = useRef<{
+    table: HTMLTableElement;
+    tableKey: number;
+    wrapEl: HTMLElement;
+    colKey: number;
+    sourceIndex: number;
+    allRows: HTMLTableRowElement[];
+    colCells: HTMLTableCellElement[];
+    siblingHeaders: { cell: HTMLTableCellElement; originalIndex: number }[];
+    startX: number;
+    startY: number;
+    lastClientX: number;
+    startScrollLeft: number;
+    minTranslateX: number;
+    maxTranslateX: number;
+    active: boolean;
+    insertBeforeTargetIndex: number | null;
+    autoScrollRafId: number | null;
+  } | null>(null);
   const [insertMenuOpen, setInsertMenuOpen] = useState(false);
   const [isBodyFocused, setIsBodyFocused] = useState(false);
   const [sketchOpen, setSketchOpen] = useState(false);
@@ -323,6 +611,205 @@ export function RichTextEditor({
     }
   }, [syncActiveTableFromNode]);
 
+  const syncTableRowHandles = useCallback(() => {
+    const editor = editorRef.current;
+    const wrapper = editorWrapperRef.current;
+    const scroller = scrollContainerRef.current;
+    if (
+      !editor ||
+      !wrapper ||
+      !scroller ||
+      rowDragSessionRef.current?.active ||
+      rowResizeSessionRef.current?.active ||
+      colDragSessionRef.current?.active ||
+      colResizeSessionRef.current?.active
+    ) {
+      return;
+    }
+
+    const tables = Array.from(editor.querySelectorAll<HTMLTableElement>('table'));
+    if (tables.length === 0) {
+      setTableRowRails((prev) => (prev.length === 0 ? prev : []));
+      setTableColRails((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
+
+    const wrapperRect = wrapper.getBoundingClientRect();
+    const scrollerRect = scroller.getBoundingClientRect();
+    const visTop = scrollerRect.top - 120;
+    const visBottom = scrollerRect.bottom + 120;
+    const nextRowRails: TableRowHandleRail[] = [];
+    const nextColRails: TableColHandleRail[] = [];
+
+    for (const table of tables) {
+      if (!editor.contains(table)) continue;
+      const wrapEl = table.closest('.note-table-wrap') as HTMLElement | null;
+      const wrapRect = (wrapEl || table).getBoundingClientRect();
+      if (wrapRect.bottom < visTop || wrapRect.top > visBottom) continue;
+
+      let tableKey = tableIdMapRef.current.get(table);
+      if (!tableKey) {
+        tableKey = nextTableIdRef.current++;
+        tableIdMapRef.current.set(table, tableKey);
+      }
+
+      const theadEl = Array.from(table.children).find((el) => el.tagName === 'THEAD') as
+        | HTMLElement
+        | undefined;
+      const theadRect = theadEl?.getBoundingClientRect();
+      const stickyHeaderBottom = theadRect ? Math.max(wrapRect.top, theadRect.bottom) : wrapRect.top;
+
+      const draggable = getDraggableTableRows(table);
+      if (draggable && draggable.rows.length >= 1) {
+        const rowHandles: TableRowHandleInfo[] = [];
+        const rowVisTop = Math.max(visTop, stickyHeaderBottom - 2);
+        const rowVisBottom = Math.min(visBottom, wrapRect.bottom + 2);
+
+        for (const row of draggable.rows) {
+          const rect = row.getBoundingClientRect();
+          if (rect.height <= 0 || rect.bottom < rowVisTop || rect.top > rowVisBottom) continue;
+          let rowKey = rowIdMapRef.current.get(row);
+          if (!rowKey) {
+            rowKey = nextRowIdRef.current++;
+            rowIdMapRef.current.set(row, rowKey);
+          }
+          rowHandles.push({
+            key: rowKey,
+            row,
+            table,
+            top: rect.top - wrapRect.top,
+            height: rect.height,
+          });
+        }
+
+        if (rowHandles.length > 0) {
+          nextRowRails.push({
+            key: tableKey,
+            top: wrapRect.top - wrapperRect.top,
+            left: wrapRect.left - wrapperRect.left - 22,
+            height: wrapRect.height,
+            canReorder: draggable.rows.length >= 2,
+            handles: rowHandles,
+          });
+        }
+      }
+
+      const headerCells = getTableHeaderCells(table);
+      if (headerCells.length >= 1) {
+        const colVisLeft = wrapRect.left - 80;
+        const colVisRight = wrapRect.right + 80;
+        const colHandles: TableColHandleInfo[] = [];
+        let headerHeight = theadRect?.height || 0;
+
+        headerCells.forEach((cell, colIndex) => {
+          const cellRect = cell.getBoundingClientRect();
+          if (!headerHeight && cellRect.height > 0) {
+            headerHeight = cellRect.height;
+          }
+          if (cellRect.width <= 0 || cellRect.right < colVisLeft || cellRect.left > colVisRight) {
+            return;
+          }
+          let colKey = colCellIdMapRef.current.get(cell);
+          if (!colKey) {
+            colKey = nextColIdRef.current++;
+            colCellIdMapRef.current.set(cell, colKey);
+          }
+          colHandles.push({
+            key: colKey,
+            colIndex,
+            cell,
+            left: cellRect.left - wrapRect.left,
+            width: cellRect.width,
+          });
+        });
+
+        if (colHandles.length > 0) {
+          nextColRails.push({
+            key: tableKey,
+            table,
+            top: wrapRect.top - wrapperRect.top - 22,
+            left: wrapRect.left - wrapperRect.left,
+            width: wrapRect.width,
+            headerHeight: Math.min(Math.max(headerHeight, 24), wrapRect.height),
+            canReorder: headerCells.length >= 2,
+            handles: colHandles,
+          });
+        }
+      }
+    }
+
+    setTableRowRails((prev) => {
+      if (prev.length !== nextRowRails.length) return nextRowRails;
+      for (let i = 0; i < prev.length; i += 1) {
+        const a = prev[i];
+        const b = nextRowRails[i];
+        if (
+          a.key !== b.key ||
+          Math.abs(a.top - b.top) > 0.5 ||
+          Math.abs(a.left - b.left) > 0.5 ||
+          Math.abs(a.height - b.height) > 0.5 ||
+          a.handles.length !== b.handles.length
+        ) {
+          return nextRowRails;
+        }
+        for (let j = 0; j < a.handles.length; j += 1) {
+          const ha = a.handles[j];
+          const hb = b.handles[j];
+          if (
+            ha.key !== hb.key ||
+            ha.row !== hb.row ||
+            Math.abs(ha.top - hb.top) > 0.5 ||
+            Math.abs(ha.height - hb.height) > 0.5
+          ) {
+            return nextRowRails;
+          }
+        }
+      }
+      return prev;
+    });
+
+    setTableColRails((prev) => {
+      if (prev.length !== nextColRails.length) return nextColRails;
+      for (let i = 0; i < prev.length; i += 1) {
+        const a = prev[i];
+        const b = nextColRails[i];
+        if (
+          a.key !== b.key ||
+          a.table !== b.table ||
+          a.canReorder !== b.canReorder ||
+          Math.abs(a.top - b.top) > 0.5 ||
+          Math.abs(a.left - b.left) > 0.5 ||
+          Math.abs(a.width - b.width) > 0.5 ||
+          Math.abs(a.headerHeight - b.headerHeight) > 0.5 ||
+          a.handles.length !== b.handles.length
+        ) {
+          return nextColRails;
+        }
+        for (let j = 0; j < a.handles.length; j += 1) {
+          const ha = a.handles[j];
+          const hb = b.handles[j];
+          if (
+            ha.key !== hb.key ||
+            ha.colIndex !== hb.colIndex ||
+            Math.abs(ha.left - hb.left) > 0.5 ||
+            Math.abs(ha.width - hb.width) > 0.5
+          ) {
+            return nextColRails;
+          }
+        }
+      }
+      return prev;
+    });
+  }, []);
+
+  const scheduleSyncTableRowHandles = useCallback(() => {
+    if (rowHandlesRafRef.current !== null) return;
+    rowHandlesRafRef.current = window.requestAnimationFrame(() => {
+      rowHandlesRafRef.current = null;
+      syncTableRowHandles();
+    });
+  }, [syncTableRowHandles]);
+
   useEffect(() => {
     if (!editorRef.current) return;
     if (editorRef.current.innerHTML !== content && !isInternalChangeRef.current) {
@@ -335,7 +822,40 @@ export function RichTextEditor({
       setCanUndo(false);
       setCanRedo(false);
     }
-  }, [content]);
+    scheduleSyncTableRowHandles();
+  }, [content, scheduleSyncTableRowHandles]);
+
+  useEffect(() => {
+    const scroller = scrollContainerRef.current;
+    const editor = editorRef.current;
+    if (!scroller || !editor) return;
+
+    const handleViewportUpdate = () => {
+      scheduleSyncTableRowHandles();
+    };
+
+    scroller.addEventListener('scroll', handleViewportUpdate, { passive: true, capture: true });
+    window.addEventListener('resize', handleViewportUpdate);
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(handleViewportUpdate);
+      observer.observe(editor);
+      observer.observe(scroller);
+    }
+
+    scheduleSyncTableRowHandles();
+
+    return () => {
+      scroller.removeEventListener('scroll', handleViewportUpdate, { capture: true });
+      window.removeEventListener('resize', handleViewportUpdate);
+      observer?.disconnect();
+      if (rowHandlesRafRef.current !== null) {
+        window.cancelAnimationFrame(rowHandlesRafRef.current);
+        rowHandlesRafRef.current = null;
+      }
+    };
+  }, [scheduleSyncTableRowHandles]);
 
   useEffect(() => {
     if (autoFocusBody && editorRef.current) {
@@ -531,7 +1051,8 @@ export function RichTextEditor({
       isInternalChangeRef.current = false;
     }, 0);
     updateToolbarState();
-  }, [onChangeContent, pushHistory, updateToolbarState]);
+    scheduleSyncTableRowHandles();
+  }, [onChangeContent, pushHistory, scheduleSyncTableRowHandles, updateToolbarState]);
 
   const getTotalImageCount = useCallback(() => {
     const inlineCount = editorRef.current?.querySelectorAll('.note-image-block').length ?? 0;
@@ -761,6 +1282,862 @@ export function RichTextEditor({
       window.removeEventListener('pointercancel', finishDrag);
     };
   }, [emitChange]);
+
+  // Window-level pointer listeners for table row drag-and-drop reordering
+  useEffect(() => {
+    const updateRowDropTarget = (clientY: number) => {
+      const session = rowDragSessionRef.current;
+      const wrapper = editorWrapperRef.current;
+      if (!session || !wrapper) return;
+
+      const wrapperRect = wrapper.getBoundingClientRect();
+      const wrapRect = session.wrapEl.getBoundingClientRect();
+      const siblings = session.siblingRows;
+
+      let insertBeforeRow: HTMLTableRowElement | null = null;
+      let indicatorTop = 0;
+
+      for (const sibling of siblings) {
+        const rect = sibling.getBoundingClientRect();
+        if (rect.height <= 0) continue;
+        const midY = rect.top + rect.height / 2;
+        if (clientY < midY) {
+          insertBeforeRow = sibling;
+          indicatorTop = rect.top - wrapperRect.top;
+          break;
+        }
+      }
+
+      if (insertBeforeRow === null && siblings.length > 0) {
+        const lastRect = siblings[siblings.length - 1].getBoundingClientRect();
+        indicatorTop = lastRect.bottom - wrapperRect.top;
+      }
+
+      const clampedIndicatorTop = Math.max(
+        wrapRect.top - wrapperRect.top,
+        Math.min(wrapRect.bottom - wrapperRect.top, indicatorTop)
+      );
+
+      session.insertBeforeRow = insertBeforeRow;
+      setRowDropIndicator({
+        top: clampedIndicatorTop,
+        left: wrapRect.left - wrapperRect.left,
+        width: wrapRect.width,
+      });
+
+      const rawOffset = clientY - session.startY;
+      const clampedOffset = Math.max(
+        session.minTranslateY,
+        Math.min(session.maxTranslateY, rawOffset)
+      );
+      session.row.style.transform = `translateY(${clampedOffset}px)`;
+      setDraggingRowInfo({ key: session.rowKey, offsetY: clampedOffset });
+    };
+
+    const runAutoScroll = () => {
+      const session = rowDragSessionRef.current;
+      const scroller = scrollContainerRef.current;
+      if (!session || !session.active || !scroller) {
+        if (session) session.autoScrollRafId = null;
+        return;
+      }
+
+      const wrapEl = session.wrapEl;
+      let scrolledInsideTable = false;
+      if (wrapEl.scrollHeight > wrapEl.clientHeight + 2) {
+        const wrapRect = wrapEl.getBoundingClientRect();
+        const theadEl = Array.from(session.table.children).find(
+          (el) => el.tagName === 'THEAD'
+        ) as HTMLElement | undefined;
+        const topBound = theadEl
+          ? Math.max(wrapRect.top, theadEl.getBoundingClientRect().bottom)
+          : wrapRect.top;
+        const edge = 40;
+        let tableDelta = 0;
+
+        if (session.lastClientY < topBound + edge) {
+          const ratio = Math.min(1, (topBound + edge - session.lastClientY) / edge);
+          tableDelta = -Math.ceil(3 + ratio * 9);
+        } else if (session.lastClientY > wrapRect.bottom - edge) {
+          const ratio = Math.min(1, (session.lastClientY - (wrapRect.bottom - edge)) / edge);
+          tableDelta = Math.ceil(3 + ratio * 9);
+        }
+
+        if (tableDelta !== 0) {
+          const prevWrapTop = wrapEl.scrollTop;
+          wrapEl.scrollTop += tableDelta;
+          const actualWrapDelta = wrapEl.scrollTop - prevWrapTop;
+          if (actualWrapDelta !== 0) {
+            scrolledInsideTable = true;
+            session.startY -= actualWrapDelta;
+            session.minTranslateY += actualWrapDelta;
+            session.maxTranslateY += actualWrapDelta;
+            updateRowDropTarget(session.lastClientY);
+          }
+        }
+      }
+
+      if (!scrolledInsideTable) {
+        const scrollerRect = scroller.getBoundingClientRect();
+        const edge = 56;
+        let delta = 0;
+        if (session.lastClientY < scrollerRect.top + edge) {
+          const ratio = Math.min(1, (scrollerRect.top + edge - session.lastClientY) / edge);
+          delta = -Math.ceil(4 + ratio * 10);
+        } else if (session.lastClientY > scrollerRect.bottom - edge) {
+          const ratio = Math.min(1, (session.lastClientY - (scrollerRect.bottom - edge)) / edge);
+          delta = Math.ceil(4 + ratio * 10);
+        }
+
+        if (delta !== 0) {
+          const prevTop = scroller.scrollTop;
+          scroller.scrollTop += delta;
+          const actualDelta = scroller.scrollTop - prevTop;
+          if (actualDelta !== 0) {
+            session.startY -= actualDelta;
+            updateRowDropTarget(session.lastClientY);
+          }
+        }
+      }
+
+      session.autoScrollRafId = window.requestAnimationFrame(runAutoScroll);
+    };
+
+    const handleRowPointerMove = (e: PointerEvent) => {
+      const session = rowDragSessionRef.current;
+      const editor = editorRef.current;
+      if (!session || !editor) return;
+
+      session.lastClientY = e.clientY;
+      const dy = e.clientY - session.startY;
+
+      if (!session.active) {
+        if (Math.abs(dy) < 3) return;
+        session.active = true;
+        editor.classList.add('is-dragging-row');
+        session.row.classList.add('is-row-dragging');
+        session.row.style.willChange = 'transform';
+        try {
+          window.getSelection()?.removeAllRanges();
+        } catch {
+          // Ignore selection clear errors
+        }
+        session.autoScrollRafId = window.requestAnimationFrame(runAutoScroll);
+      }
+
+      e.preventDefault();
+      updateRowDropTarget(e.clientY);
+    };
+
+    const finishRowDrag = (e?: PointerEvent) => {
+      const session = rowDragSessionRef.current;
+      const editor = editorRef.current;
+      if (!session) return;
+      rowDragSessionRef.current = null;
+
+      if (session.autoScrollRafId !== null) {
+        window.cancelAnimationFrame(session.autoScrollRafId);
+      }
+
+      session.row.classList.remove('is-row-dragging');
+      session.row.style.transform = '';
+      session.row.style.willChange = '';
+      editor?.classList.remove('is-dragging-row');
+      setRowDropIndicator(null);
+      setDraggingRowInfo(null);
+
+      const isCancelled = e?.type === 'pointercancel';
+      if (session.active && !isCancelled && editor?.contains(session.row)) {
+        const { container, row, insertBeforeRow, siblingRows, originalIndex, table } = session;
+        const targetIndex =
+          insertBeforeRow === null ? siblingRows.length : siblingRows.indexOf(insertBeforeRow);
+
+        if (targetIndex >= 0 && targetIndex !== originalIndex) {
+          if (insertBeforeRow && insertBeforeRow.parentNode === container) {
+            container.insertBefore(row, insertBeforeRow);
+          } else {
+            container.appendChild(row);
+          }
+
+          if (activeTableCellRef.current && table.contains(activeTableCellRef.current)) {
+            syncActiveTableFromNode(activeTableCellRef.current);
+          }
+          emitChange();
+        } else {
+          scheduleSyncTableRowHandles();
+        }
+      } else {
+        scheduleSyncTableRowHandles();
+      }
+    };
+
+    window.addEventListener('pointermove', handleRowPointerMove, { passive: false });
+    window.addEventListener('pointerup', finishRowDrag);
+    window.addEventListener('pointercancel', finishRowDrag);
+    return () => {
+      window.removeEventListener('pointermove', handleRowPointerMove);
+      window.removeEventListener('pointerup', finishRowDrag);
+      window.removeEventListener('pointercancel', finishRowDrag);
+      const pending = rowDragSessionRef.current;
+      if (pending?.autoScrollRafId !== null && pending?.autoScrollRafId !== undefined) {
+        window.cancelAnimationFrame(pending.autoScrollRafId);
+      }
+      editorRef.current?.classList.remove('is-dragging-row');
+    };
+  }, [emitChange, scheduleSyncTableRowHandles, syncActiveTableFromNode]);
+
+  const handleRowDragPointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    handle: TableRowHandleInfo
+  ) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const editor = editorRef.current;
+    if (!editor || !editor.contains(handle.row) || !editor.contains(handle.table)) return;
+
+    const draggable = getDraggableTableRows(handle.table);
+    if (!draggable || draggable.rows.length < 2) return;
+
+    const originalIndex = draggable.rows.indexOf(handle.row);
+    if (originalIndex < 0) return;
+
+    const wrapEl = (handle.table.closest('.note-table-wrap') as HTMLElement | null) || handle.table;
+    const firstRect = draggable.rows[0].getBoundingClientRect();
+    const lastRect = draggable.rows[draggable.rows.length - 1].getBoundingClientRect();
+    const rowRect = handle.row.getBoundingClientRect();
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors on browsers that disallow capture
+    }
+
+    rowDragSessionRef.current = {
+      row: handle.row,
+      rowKey: handle.key,
+      table: handle.table,
+      wrapEl,
+      container: draggable.container,
+      siblingRows: draggable.rows.filter((r) => r !== handle.row),
+      originalIndex,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastClientY: e.clientY,
+      minTranslateY: firstRect.top - rowRect.top - 8,
+      maxTranslateY: lastRect.bottom - rowRect.bottom + 8,
+      active: false,
+      insertBeforeRow: null,
+      autoScrollRafId: null,
+    };
+  };
+
+  // Window-level pointer listeners for table column drag-and-drop reordering
+  useEffect(() => {
+    const updateColDropTarget = (clientX: number) => {
+      const session = colDragSessionRef.current;
+      const wrapper = editorWrapperRef.current;
+      if (!session || !wrapper) return;
+
+      const wrapperRect = wrapper.getBoundingClientRect();
+      const wrapRect = session.wrapEl.getBoundingClientRect();
+      const siblings = session.siblingHeaders;
+
+      let insertBeforeTargetIndex: number | null = null;
+      let indicatorLeft = wrapRect.left - wrapperRect.left;
+
+      for (const sibling of siblings) {
+        const rect = sibling.cell.getBoundingClientRect();
+        if (rect.width <= 0) continue;
+        const midX = rect.left + rect.width / 2;
+        if (clientX < midX) {
+          insertBeforeTargetIndex = sibling.originalIndex;
+          indicatorLeft = rect.left - wrapperRect.left;
+          break;
+        }
+      }
+
+      if (insertBeforeTargetIndex === null && siblings.length > 0) {
+        const lastRect = siblings[siblings.length - 1].cell.getBoundingClientRect();
+        indicatorLeft = lastRect.right - wrapperRect.left;
+      }
+
+      const clampedIndicatorLeft = Math.max(
+        wrapRect.left - wrapperRect.left,
+        Math.min(wrapRect.right - wrapperRect.left, indicatorLeft)
+      );
+
+      session.insertBeforeTargetIndex = insertBeforeTargetIndex;
+      setColDropIndicator({
+        top: wrapRect.top - wrapperRect.top,
+        left: clampedIndicatorLeft,
+        height: wrapRect.height,
+      });
+
+      const scrollShift = session.wrapEl.scrollLeft - session.startScrollLeft;
+      const rawOffset = clientX - session.startX + scrollShift;
+      const clampedOffset = Math.max(
+        session.minTranslateX,
+        Math.min(session.maxTranslateX, rawOffset)
+      );
+      const transformVal = `translateX(${clampedOffset}px)`;
+      for (const cell of session.colCells) {
+        cell.style.transform = transformVal;
+      }
+      setDraggingColInfo({
+        key: session.colKey,
+        tableKey: session.tableKey,
+        offsetX: clampedOffset - scrollShift,
+      });
+    };
+
+    const runColAutoScroll = () => {
+      const session = colDragSessionRef.current;
+      if (!session || !session.active) {
+        if (session) session.autoScrollRafId = null;
+        return;
+      }
+
+      const wrapEl = session.wrapEl;
+      const wrapRect = wrapEl.getBoundingClientRect();
+      const edge = 48;
+      let delta = 0;
+
+      if (session.lastClientX < wrapRect.left + edge) {
+        const ratio = Math.min(1, (wrapRect.left + edge - session.lastClientX) / edge);
+        delta = -Math.ceil(4 + ratio * 10);
+      } else if (session.lastClientX > wrapRect.right - edge) {
+        const ratio = Math.min(1, (session.lastClientX - (wrapRect.right - edge)) / edge);
+        delta = Math.ceil(4 + ratio * 10);
+      }
+
+      if (delta !== 0) {
+        const prevLeft = wrapEl.scrollLeft;
+        wrapEl.scrollLeft += delta;
+        if (wrapEl.scrollLeft !== prevLeft) {
+          updateColDropTarget(session.lastClientX);
+        }
+      }
+
+      session.autoScrollRafId = window.requestAnimationFrame(runColAutoScroll);
+    };
+
+    const handleColPointerMove = (e: PointerEvent) => {
+      const session = colDragSessionRef.current;
+      const editor = editorRef.current;
+      if (!session || !editor) return;
+
+      session.lastClientX = e.clientX;
+      const dx = e.clientX - session.startX;
+
+      if (!session.active) {
+        if (Math.abs(dx) < 3) return;
+        session.active = true;
+        editor.classList.add('is-dragging-col');
+        for (const cell of session.colCells) {
+          cell.classList.add('is-col-dragging');
+          cell.style.willChange = 'transform';
+        }
+        try {
+          window.getSelection()?.removeAllRanges();
+        } catch {
+          // Ignore selection clear errors
+        }
+        session.autoScrollRafId = window.requestAnimationFrame(runColAutoScroll);
+      }
+
+      e.preventDefault();
+      updateColDropTarget(e.clientX);
+    };
+
+    const finishColDrag = (e?: PointerEvent) => {
+      const session = colDragSessionRef.current;
+      const editor = editorRef.current;
+      if (!session) return;
+      colDragSessionRef.current = null;
+
+      if (session.autoScrollRafId !== null) {
+        window.cancelAnimationFrame(session.autoScrollRafId);
+      }
+
+      for (const cell of session.colCells) {
+        cell.classList.remove('is-col-dragging');
+        cell.style.transform = '';
+        cell.style.willChange = '';
+      }
+      editor?.classList.remove('is-dragging-col');
+      setColDropIndicator(null);
+      setDraggingColInfo(null);
+
+      const isCancelled = e?.type === 'pointercancel';
+      if (session.active && !isCancelled && editor?.contains(session.table)) {
+        const { allRows, sourceIndex, insertBeforeTargetIndex, siblingHeaders, table } = session;
+        const targetPos =
+          insertBeforeTargetIndex === null
+            ? siblingHeaders.length
+            : siblingHeaders.findIndex((s) => s.originalIndex === insertBeforeTargetIndex);
+
+        if (targetPos >= 0 && targetPos !== sourceIndex) {
+          const cg = getDirectColElements(table);
+          if (cg && cg.cols[sourceIndex]) {
+            const movingCol = cg.cols[sourceIndex];
+            const refCol =
+              insertBeforeTargetIndex !== null ? cg.cols[insertBeforeTargetIndex] : undefined;
+            if (refCol && refCol !== movingCol) {
+              cg.colgroup.insertBefore(movingCol, refCol);
+            } else if (insertBeforeTargetIndex === null) {
+              cg.colgroup.appendChild(movingCol);
+            }
+          }
+
+          for (const row of allRows) {
+            const movingCell = row.children[sourceIndex] as HTMLElement | undefined;
+            if (!movingCell) continue;
+            const refCell =
+              insertBeforeTargetIndex !== null
+                ? (row.children[insertBeforeTargetIndex] as HTMLElement | undefined)
+                : undefined;
+            if (refCell && refCell !== movingCell) {
+              row.insertBefore(movingCell, refCell);
+            } else if (insertBeforeTargetIndex === null) {
+              row.appendChild(movingCell);
+            }
+          }
+
+          if (activeTableCellRef.current && table.contains(activeTableCellRef.current)) {
+            syncActiveTableFromNode(activeTableCellRef.current);
+          }
+          emitChange();
+        } else {
+          scheduleSyncTableRowHandles();
+        }
+      } else {
+        scheduleSyncTableRowHandles();
+      }
+    };
+
+    window.addEventListener('pointermove', handleColPointerMove, { passive: false });
+    window.addEventListener('pointerup', finishColDrag);
+    window.addEventListener('pointercancel', finishColDrag);
+    return () => {
+      window.removeEventListener('pointermove', handleColPointerMove);
+      window.removeEventListener('pointerup', finishColDrag);
+      window.removeEventListener('pointercancel', finishColDrag);
+      const pending = colDragSessionRef.current;
+      if (pending?.autoScrollRafId !== null && pending?.autoScrollRafId !== undefined) {
+        window.cancelAnimationFrame(pending.autoScrollRafId);
+      }
+      editorRef.current?.classList.remove('is-dragging-col');
+    };
+  }, [emitChange, scheduleSyncTableRowHandles, syncActiveTableFromNode]);
+
+  const handleColDragPointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    rail: TableColHandleRail,
+    handle: TableColHandleInfo
+  ) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const editor = editorRef.current;
+    if (!editor || !editor.contains(rail.table)) return;
+
+    const headerCells = getTableHeaderCells(rail.table);
+    if (headerCells.length < 2) return;
+
+    const sourceIndex = handle.colIndex;
+    const sourceCell = headerCells[sourceIndex];
+    if (!sourceCell) return;
+
+    const allRows = getAllDirectTableRows(rail.table);
+    const colCells = allRows
+      .map((row) => row.children[sourceIndex] as HTMLTableCellElement | undefined)
+      .filter((el): el is HTMLTableCellElement => Boolean(el));
+    if (colCells.length === 0) return;
+
+    const siblingHeaders = headerCells
+      .map((cell, originalIndex) => ({ cell, originalIndex }))
+      .filter((entry) => entry.originalIndex !== sourceIndex);
+
+    const wrapEl = (rail.table.closest('.note-table-wrap') as HTMLElement | null) || rail.table;
+    const firstRect = headerCells[0].getBoundingClientRect();
+    const lastRect = headerCells[headerCells.length - 1].getBoundingClientRect();
+    const cellRect = sourceCell.getBoundingClientRect();
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors
+    }
+
+    colDragSessionRef.current = {
+      table: rail.table,
+      tableKey: rail.key,
+      wrapEl,
+      colKey: handle.key,
+      sourceIndex,
+      allRows,
+      colCells,
+      siblingHeaders,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastClientX: e.clientX,
+      startScrollLeft: wrapEl.scrollLeft,
+      minTranslateX: firstRect.left - cellRect.left - 8,
+      maxTranslateX: lastRect.right - cellRect.right + 8,
+      active: false,
+      insertBeforeTargetIndex: null,
+      autoScrollRafId: null,
+    };
+  };
+
+  // Window-level pointer listeners for Excel-style column width resizing
+  useEffect(() => {
+    const applyResizeWidth = (clientX: number) => {
+      const session = colResizeSessionRef.current;
+      const wrapper = editorWrapperRef.current;
+      if (!session || !wrapper) return;
+
+      const scrollShift = session.wrapEl.scrollLeft - session.startScrollLeft;
+      const rawWidth = session.startWidth + (clientX - session.startX) + scrollShift;
+      const nextWidth = Math.max(
+        MIN_TABLE_COL_WIDTH,
+        Math.min(MAX_TABLE_COL_WIDTH, Math.round(rawWidth))
+      );
+
+      session.currentWidth = nextWidth;
+      session.colEl.style.width = `${nextWidth}px`;
+      session.table.style.width = `${session.otherColsWidthSum + nextWidth}px`;
+
+      const headerCells = getTableHeaderCells(session.table);
+      const resizedHeader = headerCells[session.colIndex];
+      const wrapperRect = wrapper.getBoundingClientRect();
+      const wrapRect = session.wrapEl.getBoundingClientRect();
+
+      if (resizedHeader) {
+        const hRect = resizedHeader.getBoundingClientRect();
+        const guideLeft = Math.max(
+          wrapRect.left - wrapperRect.left,
+          Math.min(wrapRect.right - wrapperRect.left, hRect.right - wrapperRect.left)
+        );
+        setColResizeIndicator({
+          top: wrapRect.top - wrapperRect.top,
+          left: guideLeft,
+          height: wrapRect.height,
+          widthPx: nextWidth,
+        });
+      }
+    };
+
+    const runResizeAutoScroll = () => {
+      const session = colResizeSessionRef.current;
+      if (!session || !session.active) {
+        if (session) session.autoScrollRafId = null;
+        return;
+      }
+
+      const wrapEl = session.wrapEl;
+      const wrapRect = wrapEl.getBoundingClientRect();
+      const edge = 44;
+      let delta = 0;
+
+      if (session.lastClientX > wrapRect.right - edge) {
+        const ratio = Math.min(1, (session.lastClientX - (wrapRect.right - edge)) / edge);
+        delta = Math.ceil(4 + ratio * 10);
+      } else if (session.lastClientX < wrapRect.left + edge) {
+        const ratio = Math.min(1, (wrapRect.left + edge - session.lastClientX) / edge);
+        delta = -Math.ceil(4 + ratio * 10);
+      }
+
+      if (delta !== 0) {
+        const prevLeft = wrapEl.scrollLeft;
+        wrapEl.scrollLeft += delta;
+        if (wrapEl.scrollLeft !== prevLeft) {
+          applyResizeWidth(session.lastClientX);
+        }
+      }
+
+      session.autoScrollRafId = window.requestAnimationFrame(runResizeAutoScroll);
+    };
+
+    const handleResizePointerMove = (e: PointerEvent) => {
+      const session = colResizeSessionRef.current;
+      const editor = editorRef.current;
+      if (!session || !editor) return;
+
+      session.lastClientX = e.clientX;
+      if (!session.active) {
+        session.active = true;
+        editor.classList.add('is-resizing-col');
+        setResizingColKey({ key: session.colKey, tableKey: session.tableKey });
+        try {
+          window.getSelection()?.removeAllRanges();
+        } catch {
+          // Ignore selection clear errors
+        }
+        session.autoScrollRafId = window.requestAnimationFrame(runResizeAutoScroll);
+      }
+
+      e.preventDefault();
+      applyResizeWidth(e.clientX);
+    };
+
+    const finishColResize = (e?: PointerEvent) => {
+      const session = colResizeSessionRef.current;
+      const editor = editorRef.current;
+      if (!session) return;
+      colResizeSessionRef.current = null;
+
+      if (session.autoScrollRafId !== null) {
+        window.cancelAnimationFrame(session.autoScrollRafId);
+      }
+
+      editor?.classList.remove('is-resizing-col');
+      setColResizeIndicator(null);
+      setResizingColKey(null);
+
+      const isCancelled = e?.type === 'pointercancel';
+      if (session.active && !isCancelled && session.currentWidth !== session.startWidth) {
+        emitChange();
+      } else {
+        scheduleSyncTableRowHandles();
+      }
+    };
+
+    window.addEventListener('pointermove', handleResizePointerMove, { passive: false });
+    window.addEventListener('pointerup', finishColResize);
+    window.addEventListener('pointercancel', finishColResize);
+    return () => {
+      window.removeEventListener('pointermove', handleResizePointerMove);
+      window.removeEventListener('pointerup', finishColResize);
+      window.removeEventListener('pointercancel', finishColResize);
+      const pending = colResizeSessionRef.current;
+      if (pending?.autoScrollRafId !== null && pending?.autoScrollRafId !== undefined) {
+        window.cancelAnimationFrame(pending.autoScrollRafId);
+      }
+      editorRef.current?.classList.remove('is-resizing-col');
+    };
+  }, [emitChange, scheduleSyncTableRowHandles]);
+
+  const handleColResizePointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    rail: TableColHandleRail,
+    handle: TableColHandleInfo
+  ) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const editor = editorRef.current;
+    if (!editor || !editor.contains(rail.table)) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const cg = ensureTableColgroup(rail.table);
+    if (!cg) return;
+
+    const colEl = cg.cols[handle.colIndex];
+    if (!colEl) return;
+
+    const startWidth = cg.widths[handle.colIndex] || 120;
+    const otherColsWidthSum = cg.widths.reduce(
+      (sum, w, idx) => (idx === handle.colIndex ? sum : sum + w),
+      0
+    );
+    const wrapEl = (rail.table.closest('.note-table-wrap') as HTMLElement | null) || rail.table;
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors
+    }
+
+    colResizeSessionRef.current = {
+      table: rail.table,
+      tableKey: rail.key,
+      wrapEl,
+      colKey: handle.key,
+      colIndex: handle.colIndex,
+      colEl,
+      otherColsWidthSum,
+      startX: e.clientX,
+      lastClientX: e.clientX,
+      startScrollLeft: wrapEl.scrollLeft,
+      startWidth,
+      currentWidth: startWidth,
+      active: false,
+      autoScrollRafId: null,
+    };
+  };
+
+  // Window-level pointer listeners for Excel-style row height resizing (with auto multi-line wrap)
+  useEffect(() => {
+    const applyResizeHeight = (clientY: number) => {
+      const session = rowResizeSessionRef.current;
+      const wrapper = editorWrapperRef.current;
+      if (!session || !wrapper) return;
+
+      const scrollShift = session.wrapEl.scrollTop - session.startScrollTop;
+      const rawHeight = session.startHeight + (clientY - session.startY) + scrollShift;
+      const nextHeight = Math.max(
+        MIN_TABLE_ROW_HEIGHT,
+        Math.min(MAX_TABLE_ROW_HEIGHT, Math.round(rawHeight))
+      );
+
+      session.currentHeight = nextHeight;
+      session.row.style.height = `${nextHeight}px`;
+      if (nextHeight >= ROW_WRAP_HEIGHT_THRESHOLD) {
+        session.row.setAttribute('data-row-wrap', 'true');
+      } else {
+        session.row.removeAttribute('data-row-wrap');
+      }
+
+      const wrapperRect = wrapper.getBoundingClientRect();
+      const wrapRect = session.wrapEl.getBoundingClientRect();
+      const rRect = session.row.getBoundingClientRect();
+      const guideTop = Math.max(
+        wrapRect.top - wrapperRect.top,
+        Math.min(wrapRect.bottom - wrapperRect.top, rRect.bottom - wrapperRect.top)
+      );
+
+      setRowResizeIndicator({
+        top: guideTop,
+        left: wrapRect.left - wrapperRect.left,
+        width: wrapRect.width,
+        heightPx: nextHeight,
+      });
+    };
+
+    const runRowResizeAutoScroll = () => {
+      const session = rowResizeSessionRef.current;
+      if (!session || !session.active) {
+        if (session) session.autoScrollRafId = null;
+        return;
+      }
+
+      const wrapEl = session.wrapEl;
+      if (wrapEl.scrollHeight > wrapEl.clientHeight + 2) {
+        const wrapRect = wrapEl.getBoundingClientRect();
+        const edge = 36;
+        let delta = 0;
+
+        if (session.lastClientY > wrapRect.bottom - edge) {
+          const ratio = Math.min(1, (session.lastClientY - (wrapRect.bottom - edge)) / edge);
+          delta = Math.ceil(3 + ratio * 9);
+        } else if (session.lastClientY < wrapRect.top + edge) {
+          const ratio = Math.min(1, (wrapRect.top + edge - session.lastClientY) / edge);
+          delta = -Math.ceil(3 + ratio * 9);
+        }
+
+        if (delta !== 0) {
+          const prevTop = wrapEl.scrollTop;
+          wrapEl.scrollTop += delta;
+          if (wrapEl.scrollTop !== prevTop) {
+            applyResizeHeight(session.lastClientY);
+          }
+        }
+      }
+
+      session.autoScrollRafId = window.requestAnimationFrame(runRowResizeAutoScroll);
+    };
+
+    const handleRowResizeMove = (e: PointerEvent) => {
+      const session = rowResizeSessionRef.current;
+      const editor = editorRef.current;
+      if (!session || !editor) return;
+
+      session.lastClientY = e.clientY;
+      if (!session.active) {
+        session.active = true;
+        editor.classList.add('is-resizing-row');
+        setResizingRowKey(session.rowKey);
+        try {
+          window.getSelection()?.removeAllRanges();
+        } catch {
+          // Ignore selection clear errors
+        }
+        session.autoScrollRafId = window.requestAnimationFrame(runRowResizeAutoScroll);
+      }
+
+      e.preventDefault();
+      applyResizeHeight(e.clientY);
+    };
+
+    const finishRowResize = (e?: PointerEvent) => {
+      const session = rowResizeSessionRef.current;
+      const editor = editorRef.current;
+      if (!session) return;
+      rowResizeSessionRef.current = null;
+
+      if (session.autoScrollRafId !== null) {
+        window.cancelAnimationFrame(session.autoScrollRafId);
+      }
+
+      editor?.classList.remove('is-resizing-row');
+      setRowResizeIndicator(null);
+      setResizingRowKey(null);
+
+      const isCancelled = e?.type === 'pointercancel';
+      if (session.active && !isCancelled && session.currentHeight !== session.startHeight) {
+        emitChange();
+      } else {
+        scheduleSyncTableRowHandles();
+      }
+    };
+
+    window.addEventListener('pointermove', handleRowResizeMove, { passive: false });
+    window.addEventListener('pointerup', finishRowResize);
+    window.addEventListener('pointercancel', finishRowResize);
+    return () => {
+      window.removeEventListener('pointermove', handleRowResizeMove);
+      window.removeEventListener('pointerup', finishRowResize);
+      window.removeEventListener('pointercancel', finishRowResize);
+      const pending = rowResizeSessionRef.current;
+      if (pending?.autoScrollRafId !== null && pending?.autoScrollRafId !== undefined) {
+        window.cancelAnimationFrame(pending.autoScrollRafId);
+      }
+      editorRef.current?.classList.remove('is-resizing-row');
+    };
+  }, [emitChange, scheduleSyncTableRowHandles]);
+
+  const handleRowResizePointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    handle: TableRowHandleInfo
+  ) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const editor = editorRef.current;
+    if (!editor || !editor.contains(handle.row) || !editor.contains(handle.table)) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const wrapEl = (handle.table.closest('.note-table-wrap') as HTMLElement | null) || handle.table;
+    const measured = Math.round(handle.row.getBoundingClientRect().height);
+    const startHeight = Math.max(
+      MIN_TABLE_ROW_HEIGHT,
+      Math.min(MAX_TABLE_ROW_HEIGHT, measured || 38)
+    );
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors
+    }
+
+    rowResizeSessionRef.current = {
+      row: handle.row,
+      rowKey: handle.key,
+      table: handle.table,
+      wrapEl,
+      startY: e.clientY,
+      lastClientY: e.clientY,
+      startScrollTop: wrapEl.scrollTop,
+      startHeight,
+      currentHeight: startHeight,
+      active: false,
+      autoScrollRafId: null,
+    };
+  };
 
   const handleEditorPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
@@ -1328,8 +2705,17 @@ export function RichTextEditor({
     if (!parts) return;
     const { cell, tr, table } = parts;
     const colIdx = Math.max(0, Array.from(tr.children).indexOf(cell));
-    const allRows = Array.from(table.querySelectorAll('tr'));
+    const allRows = getAllDirectTableRows(table);
     let focusTarget: HTMLTableCellElement | null = null;
+
+    const cg = getDirectColElements(table);
+    if (cg) {
+      const newCol = document.createElement('col');
+      newCol.style.width = '120px';
+      const refCol = cg.cols[colIdx] || null;
+      cg.colgroup.insertBefore(newCol, refCol ? refCol.nextSibling : null);
+      updateTableWidthFromCols(table);
+    }
 
     allRows.forEach((row) => {
       const isHead =
@@ -1358,7 +2744,13 @@ export function RichTextEditor({
     if (tr.children.length <= 1) return;
 
     const colIdx = Math.max(0, Array.from(tr.children).indexOf(cell));
-    const allRows = Array.from(table.querySelectorAll('tr'));
+    const allRows = getAllDirectTableRows(table);
+
+    const cg = getDirectColElements(table);
+    if (cg && cg.cols[colIdx]) {
+      cg.cols[colIdx].remove();
+      updateTableWidthFromCols(table);
+    }
 
     allRows.forEach((row) => {
       const targetCell = row.children[colIdx];
@@ -2015,6 +3407,7 @@ export function RichTextEditor({
     setCanUndo(historyIndexRef.current > 0);
     setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
     updateToolbarState();
+    scheduleSyncTableRowHandles();
   };
 
   const handleRedo = () => {
@@ -2032,6 +3425,7 @@ export function RichTextEditor({
     setCanUndo(historyIndexRef.current > 0);
     setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
     updateToolbarState();
+    scheduleSyncTableRowHandles();
   };
 
   const handleEditorClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -2200,6 +3594,213 @@ export function RichTextEditor({
             </div>
           )}
 
+          {rowDropIndicator && (
+            <div
+              aria-hidden="true"
+              style={{
+                top: `${rowDropIndicator.top - 1}px`,
+                left: `${rowDropIndicator.left}px`,
+                width: `${rowDropIndicator.width}px`,
+              }}
+              className="pointer-events-none select-none absolute z-30 flex items-center"
+            >
+              <span className="h-2 w-2 -ml-1 rounded-full bg-[var(--accent-primary)] shrink-0" />
+              <span className="h-0.5 flex-1 bg-[var(--accent-primary)] rounded-full" />
+              <span className="h-2 w-2 -mr-1 rounded-full bg-[var(--accent-primary)] shrink-0" />
+            </div>
+          )}
+
+          {colDropIndicator && (
+            <div
+              aria-hidden="true"
+              style={{
+                top: `${colDropIndicator.top}px`,
+                left: `${colDropIndicator.left - 1}px`,
+                height: `${colDropIndicator.height}px`,
+              }}
+              className="pointer-events-none select-none absolute z-30 flex flex-col items-center"
+            >
+              <span className="h-2 w-2 -mt-1 rounded-full bg-[var(--accent-primary)] shrink-0" />
+              <span className="w-0.5 flex-1 bg-[var(--accent-primary)] rounded-full" />
+              <span className="h-2 w-2 -mb-1 rounded-full bg-[var(--accent-primary)] shrink-0" />
+            </div>
+          )}
+
+          {colResizeIndicator && (
+            <div
+              aria-hidden="true"
+              style={{
+                top: `${colResizeIndicator.top}px`,
+                left: `${colResizeIndicator.left - 1}px`,
+                height: `${colResizeIndicator.height}px`,
+              }}
+              className="pointer-events-none select-none absolute z-40 flex flex-col items-center"
+            >
+              <span className="absolute -top-6 rounded-md bg-[var(--accent-primary)] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#171717] shadow-sm whitespace-nowrap">
+                {colResizeIndicator.widthPx}px
+              </span>
+              <span className="w-0.5 flex-1 bg-[var(--accent-primary)] rounded-full" />
+            </div>
+          )}
+
+          {tableColRails.length > 0 && (
+            <div aria-hidden="false" className="pointer-events-none absolute inset-0 z-20">
+              {tableColRails.map((rail) => (
+                <div
+                  key={rail.key}
+                  style={{
+                    top: `${rail.top}px`,
+                    left: `${rail.left}px`,
+                    width: `${rail.width + 9}px`,
+                    height: `${22 + rail.headerHeight}px`,
+                  }}
+                  className="pointer-events-none absolute overflow-hidden"
+                >
+                  {rail.handles.map((handle) => {
+                    const isDraggingThis =
+                      draggingColInfo?.key === handle.key &&
+                      draggingColInfo?.tableKey === rail.key;
+                    const isResizingThis =
+                      resizingColKey?.key === handle.key &&
+                      resizingColKey?.tableKey === rail.key;
+                    const handleLeft =
+                      handle.left +
+                      handle.width / 2 -
+                      14 +
+                      (isDraggingThis ? draggingColInfo.offsetX : 0);
+                    const resizeLeft = handle.left + handle.width - 9;
+                    return (
+                      <React.Fragment key={handle.key}>
+                        {rail.canReorder && (
+                          <button
+                            type="button"
+                            data-col-drag-handle="true"
+                            contentEditable={false}
+                            aria-label="Drag to reorder column"
+                            title="Drag to reorder column"
+                            onPointerDown={(e) => handleColDragPointerDown(e, rail, handle)}
+                            style={{ left: `${handleLeft}px` }}
+                            className={`note-col-drag-handle pointer-events-auto absolute top-0 flex h-[22px] w-7 items-center justify-center rounded-md transition-colors cursor-grab active:cursor-grabbing ${
+                              isDraggingThis
+                                ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)]'
+                                : 'text-[var(--text-secondary)]/60 hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]'
+                            }`}
+                          >
+                            <GripHorizontal className="h-3.5 w-3.5" strokeWidth={2.2} />
+                          </button>
+                        )}
+                        <div
+                          role="separator"
+                          aria-orientation="vertical"
+                          aria-label="Resize column width"
+                          title="Drag to resize column"
+                          data-col-resize-handle="true"
+                          contentEditable={false}
+                          onPointerDown={(e) => handleColResizePointerDown(e, rail, handle)}
+                          style={{ left: `${resizeLeft}px` }}
+                          className="note-col-resize-handle group pointer-events-auto absolute top-0 bottom-0 flex w-[18px] items-start justify-center"
+                        >
+                          <span
+                            className={`mt-1 h-3.5 w-[2px] rounded-full transition-colors ${
+                              isResizingThis
+                                ? 'bg-[var(--accent-primary)]'
+                                : 'bg-[var(--divider)] group-hover:bg-[var(--accent-primary)]'
+                            }`}
+                          />
+                        </div>
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {rowResizeIndicator && (
+            <div
+              aria-hidden="true"
+              style={{
+                top: `${rowResizeIndicator.top - 1}px`,
+                left: `${rowResizeIndicator.left}px`,
+                width: `${rowResizeIndicator.width}px`,
+              }}
+              className="pointer-events-none select-none absolute z-40 flex items-center"
+            >
+              <span className="absolute left-0 -top-5 rounded-md bg-[var(--accent-primary)] px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#171717] shadow-sm whitespace-nowrap">
+                {rowResizeIndicator.heightPx}px
+              </span>
+              <span className="h-0.5 flex-1 bg-[var(--accent-primary)] rounded-full" />
+            </div>
+          )}
+
+          {tableRowRails.length > 0 && (
+            <div aria-hidden="false" className="pointer-events-none absolute inset-0 z-20">
+              {tableRowRails.map((rail) => (
+                <div
+                  key={rail.key}
+                  style={{
+                    top: `${rail.top}px`,
+                    left: `${rail.left}px`,
+                    height: `${rail.height + 6}px`,
+                  }}
+                  className="pointer-events-none absolute w-[22px] overflow-hidden"
+                >
+                  {rail.handles.map((handle) => {
+                    const isDraggingThis = draggingRowInfo?.key === handle.key;
+                    const isResizingThis = resizingRowKey === handle.key;
+                    const compactRow = handle.height < 44;
+                    const handleTop =
+                      handle.top +
+                      (compactRow ? Math.max(2, handle.height / 2 - 12) : Math.min(handle.height / 2, 24) - 10) +
+                      (isDraggingThis ? draggingRowInfo.offsetY : 0);
+                    const resizeTop = handle.top + handle.height - 6;
+                    return (
+                      <React.Fragment key={handle.key}>
+                        {rail.canReorder && (
+                          <button
+                            type="button"
+                            data-row-drag-handle="true"
+                            contentEditable={false}
+                            aria-label="Drag to reorder row"
+                            title="Drag to reorder row"
+                            onPointerDown={(e) => handleRowDragPointerDown(e, handle)}
+                            style={{ top: `${handleTop}px`, left: '0px' }}
+                            className={`note-row-drag-handle pointer-events-auto absolute flex h-5 w-[22px] items-center justify-center rounded-md transition-colors cursor-grab active:cursor-grabbing ${
+                              isDraggingThis
+                                ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)]'
+                                : 'text-[var(--text-secondary)]/60 hover:bg-[var(--accent-soft)] hover:text-[var(--accent-primary)]'
+                            }`}
+                          >
+                            <GripVertical className="h-3.5 w-3.5" strokeWidth={2.2} />
+                          </button>
+                        )}
+                        <div
+                          role="separator"
+                          aria-orientation="horizontal"
+                          aria-label="Resize row height"
+                          title="Drag to resize row height"
+                          data-row-resize-handle="true"
+                          contentEditable={false}
+                          onPointerDown={(e) => handleRowResizePointerDown(e, handle)}
+                          style={{ top: `${resizeTop}px`, left: '0px' }}
+                          className="note-row-resize-handle group pointer-events-auto absolute flex h-3 w-[22px] items-center justify-center"
+                        >
+                          <span
+                            className={`h-[2px] w-3 rounded-full transition-colors ${
+                              isResizingThis
+                                ? 'bg-[var(--accent-primary)]'
+                                : 'bg-[var(--divider)] group-hover:bg-[var(--accent-primary)]'
+                            }`}
+                          />
+                        </div>
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              ))}
+            </div>
+          )}
+
           <div
             ref={editorRef}
             contentEditable
@@ -2233,6 +3834,69 @@ export function RichTextEditor({
                 saveSelection();
                 emitChange();
                 return;
+              }
+
+              const activeCell = anchorEl?.closest('td, th') as HTMLTableCellElement | null;
+              if (
+                activeCell &&
+                editorRef.current?.contains(activeCell) &&
+                e.key === 'Enter' &&
+                !e.ctrlKey &&
+                !e.metaKey &&
+                !e.altKey
+              ) {
+                e.preventDefault();
+                if (e.shiftKey) {
+                  document.execCommand('insertLineBreak');
+                  saveSelection();
+                  emitChange();
+                  return;
+                }
+
+                const tr = activeCell.closest('tr') as HTMLTableRowElement | null;
+                const table = activeCell.closest('table') as HTMLTableElement | null;
+                if (tr && table && editorRef.current.contains(table)) {
+                  const colIdx = Math.max(0, Array.from(tr.children).indexOf(activeCell));
+                  const allRows = getAllDirectTableRows(table);
+                  const rowIdx = allRows.indexOf(tr);
+
+                  if (rowIdx >= 0 && rowIdx < allRows.length - 1) {
+                    const nextRow = allRows[rowIdx + 1];
+                    const nextCell =
+                      (nextRow.children[
+                        Math.min(colIdx, nextRow.children.length - 1)
+                      ] as HTMLTableCellElement) || null;
+                    if (nextCell) {
+                      focusTableCell(nextCell);
+                      nextCell.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                    }
+                    return;
+                  }
+
+                  const colCount = tr.children.length || 1;
+                  const newTr = document.createElement('tr');
+                  for (let i = 0; i < colCount; i += 1) {
+                    const td = document.createElement('td');
+                    td.innerHTML = '<br>';
+                    newTr.appendChild(td);
+                  }
+                  let tbody = Array.from(table.children).find(
+                    (el) => el.tagName === 'TBODY'
+                  ) as HTMLElement | undefined;
+                  if (!tbody) {
+                    tbody = document.createElement('tbody');
+                    table.appendChild(tbody);
+                  }
+                  tbody.appendChild(newTr);
+                  const targetCell =
+                    (newTr.children[
+                      Math.min(colIdx, newTr.children.length - 1)
+                    ] as HTMLTableCellElement) || null;
+                  focusTableCell(targetCell);
+                  targetCell?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                  emitChange();
+                  return;
+                }
               }
 
               if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {

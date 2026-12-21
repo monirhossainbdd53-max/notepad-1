@@ -5,13 +5,11 @@ import {
   Bell,
   CalendarDays,
   Check,
-  CheckSquare,
   ChevronRight,
   FileText,
   Fingerprint,
   FolderPlus,
   KeyRound,
-  Layers,
   Lock,
   Megaphone,
   Menu,
@@ -25,7 +23,6 @@ import {
   Vibrate,
   X,
 } from 'lucide-react';
-import { useBulkSelection } from '../components/BulkActionBar';
 import { FolderNameDialog, InfoSheetDialog } from '../components/ConfirmDialog';
 import { NavigationShell } from '../components/NavigationShell';
 import { NoteCard } from '../components/NoteCard';
@@ -51,7 +48,6 @@ export function NotesHomeScreen() {
     deleteFolder,
     canCreateFolder,
     requestUpgrade,
-    bulkDeleteNotes,
     canViewSubscriptionPage,
     appControlsConfig,
     account,
@@ -199,16 +195,6 @@ export function NotesHomeScreen() {
     return activeNotes.filter((n) => n.folderId === selectedFilter);
   }, [activeNotes, selectedFilter]);
 
-  const visibleNoteIds = useMemo(() => filteredNotes.map((n) => n.id), [filteredNotes]);
-  const bulk = useBulkSelection(visibleNoteIds);
-
-  useEffect(() => {
-    if (bulk.selectionMode) {
-      setCreateMenuOpen(false);
-      setFolderActionTargetId(null);
-    }
-  }, [bulk.selectionMode]);
-
   useBackHandler(Boolean(folderActionTargetId), () => setFolderActionTargetId(null));
 
   const folderActionTarget = useMemo(
@@ -282,7 +268,7 @@ export function NotesHomeScreen() {
   return (
     <NavigationShell
       showMobileTabs
-      showFab={!bulk.selectionMode}
+      showFab
       fabFolderId={selectedFilter !== 'all' ? selectedFilter : undefined}
       fabOpen={createMenuOpen}
       onFabClick={() => setCreateMenuOpen((v) => !v)}
@@ -306,18 +292,6 @@ export function NotesHomeScreen() {
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            {filteredNotes.length > 0 && !bulk.selectionMode && (
-              <button
-                type="button"
-                onClick={() => bulk.enterSelectionMode()}
-                aria-label="Select notes"
-                className="hidden lg:inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-3 text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <CheckSquare className="h-4 w-4 text-[var(--accent-primary)]" strokeWidth={1.85} />
-                <span>Select</span>
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => navigate('search')}
@@ -360,52 +334,7 @@ export function NotesHomeScreen() {
           </div>
         </div>
 
-        {bulk.selectionMode ? (
-          <div
-            role="region"
-            aria-label="Selection actions"
-            className="mt-3 flex items-center justify-between gap-2 pb-1"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <button
-                type="button"
-                onClick={bulk.clearSelection}
-                aria-label="Exit selection"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--bg-card)] border border-[var(--divider)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-              >
-                <X className="h-4 w-4" strokeWidth={2.2} />
-              </button>
-              <span className="text-sm font-semibold text-[var(--text-primary)] tabular-nums truncate">
-                {bulk.selectedCount} selected
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={bulk.toggleSelectAll}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--bg-card)] border border-[var(--divider)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--accent-soft)] cursor-pointer"
-              >
-                <CheckSquare className="h-3.5 w-3.5 text-[var(--accent-primary)]" strokeWidth={2} />
-                <span>{bulk.allSelected ? 'Clear All' : 'Select All'}</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={bulk.selectedIds.length === 0}
-                onClick={() => {
-                  bulkDeleteNotes(bulk.selectedIds);
-                  bulk.clearSelection();
-                }}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#E45B5B]/12 px-3.5 text-xs font-semibold text-[#E45B5B] hover:bg-[#E45B5B]/20 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" strokeWidth={2} />
-                <span>Delete</span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div ref={folderActionBarRef}>
+        <div ref={folderActionBarRef}>
             <div
               className="mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
               role="tablist"
@@ -508,7 +437,6 @@ export function NotesHomeScreen() {
               </div>
             )}
           </div>
-        )}
       </header>
 
       <section className="px-4 sm:px-8 pt-2 space-y-2.5">
@@ -586,21 +514,14 @@ export function NotesHomeScreen() {
                 folder={getFolderById(note.folderId)}
                 previewLines={1}
                 highlightedBorder
-                selectionMode={bulk.selectionMode}
-                selected={bulk.isSelected(note.id)}
-                onLongPress={() => bulk.startSelection(note.id)}
-                onClick={() =>
-                  bulk.selectionMode
-                    ? bulk.toggleSelect(note.id)
-                    : navigate('note-details', { noteId: note.id })
-                }
+                onClick={() => navigate('note-details', { noteId: note.id })}
               />
             ))}
           </div>
         )}
       </section>
 
-      {createMenuOpen && !bulk.selectionMode && (
+      {createMenuOpen && (
         <>
           <div
             className="fixed inset-0 z-[25] bg-black/20 backdrop-blur-[1px]"
@@ -693,77 +614,11 @@ export function NotesHomeScreen() {
         </div>
 
         <nav className="flex-1 overflow-y-auto px-4 py-4 space-y-5" aria-label="Drawer navigation">
-          {filteredNotes.length > 0 && (
-            <button
-              type="button"
-              tabIndex={drawerOpen ? 0 : -1}
-              onClick={() => {
-                setDrawerOpen(false);
-                bulk.enterSelectionMode();
-              }}
-              className="flex w-full min-h-[54px] items-center justify-between gap-3 rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] px-3.5 py-2.5 text-left hover:border-[var(--accent-primary)]/60 active:scale-[0.99] transition-all cursor-pointer"
-            >
-              <span className="flex items-center gap-3 min-w-0">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                  <CheckSquare className="h-4 w-4" strokeWidth={1.9} />
-                </span>
-                <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
-                  Select Notes
-                </span>
-              </span>
-              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
-            </button>
-          )}
-
           <div>
             <p className="px-1 mb-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
               Library
             </p>
             <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
-              <button
-                type="button"
-                tabIndex={drawerOpen ? 0 : -1}
-                onClick={() => {
-                  setDrawerOpen(false);
-                  navigate('all-notes');
-                }}
-                className="flex w-full min-h-[54px] items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                    <Layers className="h-4 w-4" strokeWidth={1.85} />
-                  </span>
-                  <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
-                    All Notes
-                  </span>
-                </span>
-                <span className="text-xs font-medium text-[var(--text-secondary)] tabular-nums shrink-0">
-                  {activeNotes.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                tabIndex={drawerOpen ? 0 : -1}
-                onClick={() => {
-                  setDrawerOpen(false);
-                  navigate('pinned-notes');
-                }}
-                className="flex w-full min-h-[54px] items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                    <Pin className="h-4 w-4" strokeWidth={1.85} />
-                  </span>
-                  <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
-                    Pinned Notes
-                  </span>
-                </span>
-                <span className="text-xs font-medium text-[var(--text-secondary)] tabular-nums shrink-0">
-                  {pinnedNotes.length}
-                </span>
-              </button>
-
               <button
                 type="button"
                 tabIndex={drawerOpen ? 0 : -1}

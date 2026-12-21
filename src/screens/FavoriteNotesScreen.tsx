@@ -1,17 +1,14 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import { Search, Star } from 'lucide-react';
-import { BulkActionBar, useBulkSelection } from '../components/BulkActionBar';
 import { NavigationShell } from '../components/NavigationShell';
 import { NoteCard } from '../components/NoteCard';
 import { useNotes } from '../context/NotesContext';
 
 export function FavoriteNotesScreen() {
   const { favoriteNotes, getFolderById, navigate } = useNotes();
-  const visibleNoteIds = useMemo(() => favoriteNotes.map((n) => n.id), [favoriteNotes]);
-  const bulk = useBulkSelection(visibleNoteIds);
 
   return (
-    <NavigationShell showMobileTabs showFab={!bulk.selectionMode}>
+    <NavigationShell showMobileTabs showFab>
       <header className="sticky top-0 z-20 ios-glass-header px-5 sm:px-8 pt-5 pb-3">
         <div className="flex items-center justify-between gap-3">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
@@ -51,26 +48,12 @@ export function FavoriteNotesScreen() {
                 key={note.id}
                 note={note}
                 folder={getFolderById(note.folderId)}
-                selectionMode={bulk.selectionMode}
-                selected={bulk.isSelected(note.id)}
-                onLongPress={() => bulk.startSelection(note.id)}
-                onClick={() =>
-                  bulk.selectionMode
-                    ? bulk.toggleSelect(note.id)
-                    : navigate('note-details', { noteId: note.id })
-                }
+                onClick={() => navigate('note-details', { noteId: note.id })}
               />
             ))}
           </div>
         )}
       </section>
-
-      <BulkActionBar
-        selectedIds={bulk.selectedIds}
-        allSelected={bulk.allSelected}
-        onToggleSelectAll={bulk.toggleSelectAll}
-        onClear={bulk.clearSelection}
-      />
     </NavigationShell>
   );
 }

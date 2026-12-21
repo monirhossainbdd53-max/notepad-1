@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Archive, Check, Image as ImageIcon, Lock, Pin, RotateCcw, Star, Trash2 } from 'lucide-react';
+import { Archive, Image as ImageIcon, Lock, Pin, RotateCcw, Star, Trash2 } from 'lucide-react';
 import { useNotes } from '../context/NotesContext';
 import { Folder, Note } from '../types/notes';
 import { extractNoteImages, formatNoteDate, getNotePreview } from '../utils/noteHelpers';
@@ -12,9 +12,6 @@ interface NoteCardProps {
   onRestore?: () => void;
   onPermanentDelete?: () => void;
   swipeable?: boolean;
-  selectionMode?: boolean;
-  selected?: boolean;
-  onLongPress?: () => void;
   footerBadge?: string;
   previewLines?: 1 | 2;
   highlightedBorder?: boolean;
@@ -28,9 +25,6 @@ export function NoteCard({
   onRestore,
   onPermanentDelete,
   swipeable,
-  selectionMode = false,
-  selected = false,
-  onLongPress,
   footerBadge,
   previewLines = 2,
   highlightedBorder = false,
@@ -38,7 +32,7 @@ export function NoteCard({
   const { archiveNote, deleteNote } = useNotes();
   const [imgError, setImgError] = useState(false);
 
-  const canSwipe = !selectionMode && (swipeable ?? (!onRestore && !onPermanentDelete));
+  const canSwipe = swipeable ?? (!onRestore && !onPermanentDelete);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const startXRef = useRef(0);
@@ -47,42 +41,16 @@ export function NoteCard({
   const pointerActiveRef = useRef(false);
   const draggedRef = useRef(false);
   const offsetXRef = useRef(0);
-  const longPressTimerRef = useRef<number | null>(null);
-  const longPressTriggeredRef = useRef(false);
-  const onLongPressRef = useRef(onLongPress);
-  onLongPressRef.current = onLongPress;
 
   const [offsetX, setOffsetX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [dismissDirection, setDismissDirection] = useState<'left' | 'right' | null>(null);
-
-  const clearLongPressTimer = () => {
-    if (longPressTimerRef.current !== null) {
-      window.clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  };
 
   useEffect(() => {
     setOffsetX(0);
     setDismissDirection(null);
     setIsDragging(false);
   }, [note.id]);
-
-  useEffect(() => {
-    if (selectionMode) {
-      clearLongPressTimer();
-      pointerActiveRef.current = false;
-      axisRef.current = null;
-      offsetXRef.current = 0;
-      setOffsetX(0);
-      setIsDragging(false);
-    }
-  }, [selectionMode]);
-
-  useEffect(() => {
-    return () => clearLongPressTimer();
-  }, []);
 
   const getThreshold = () => {
     const width = containerRef.current?.offsetWidth || 320;
@@ -91,18 +59,13 @@ export function NoteCard({
 
   useEffect(() => {
     const handleWindowMove = (e: PointerEvent) => {
+      if (!canSwipe || !pointerActiveRef.current) return;
+
       const dx = e.clientX - startXRef.current;
       const dy = e.clientY - startYRef.current;
 
-      if (longPressTimerRef.current !== null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
-        clearLongPressTimer();
-      }
-
-      if (!canSwipe || !pointerActiveRef.current) return;
-
       if (!axisRef.current) {
         if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-        clearLongPressTimer();
         if (Math.abs(dx) > Math.abs(dy) * 1.15) {
           axisRef.current = 'x';
           draggedRef.current = true;
@@ -121,7 +84,6 @@ export function NoteCard({
     };
 
     const handleWindowUp = () => {
-      clearLongPressTimer();
       if (!canSwipe || !pointerActiveRef.current) return;
       pointerActiveRef.current = false;
       const currentX = offsetXRef.current;
@@ -167,39 +129,15 @@ export function NoteCard({
     startXRef.current = e.clientX;
     startYRef.current = e.clientY;
     offsetXRef.current = 0;
-    longPressTriggeredRef.current = false;
 
     if (canSwipe) {
       pointerActiveRef.current = true;
       draggedRef.current = false;
       axisRef.current = null;
     }
-
-    if (onLongPressRef.current && !selectionMode) {
-      clearLongPressTimer();
-      longPressTimerRef.current = window.setTimeout(() => {
-        longPressTimerRef.current = null;
-        longPressTriggeredRef.current = true;
-        pointerActiveRef.current = false;
-        axisRef.current = null;
-        offsetXRef.current = 0;
-        setOffsetX(0);
-        setIsDragging(false);
-        try {
-          navigator.vibrate?.(15);
-        } catch {
-          // Ignore vibrate errors
-        }
-        onLongPressRef.current?.();
-      }, 450);
-    }
   };
 
   const handleCardClick = () => {
-    if (longPressTriggeredRef.current) {
-      longPressTriggeredRef.current = false;
-      return;
-    }
     if (draggedRef.current) {
       draggedRef.current = false;
       return;
@@ -260,11 +198,6 @@ export function NoteCard({
       {/* Foreground Note Card */}
       <article
         onPointerDown={handlePointerDown}
-        onContextMenu={(e) => {
-          if (onLongPress || selectionMode) {
-            e.preventDefault();
-          }
-        }}
         style={{
           transform: `translate3d(${offsetX}px, 0, 0)`,
           opacity: dismissDirection ? 0 : 1,
@@ -275,11 +208,9 @@ export function NoteCard({
         className={`relative z-10 rounded-2xl transition-colors ${
           highlightedBorder ? 'border-2' : 'border'
         } ${
-          selectionMode && selected
-            ? 'bg-[var(--accent-soft)]/45 border-[var(--accent-primary)]'
-            : highlightedBorder
-              ? 'bg-[var(--bg-card)] border-[var(--accent-primary)]/45 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none hover:border-[var(--accent-primary)]'
-              : 'bg-[var(--bg-card)] border-[var(--card-border)] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none hover:border-[var(--accent-primary)]/70'
+          highlightedBorder
+            ? 'bg-[var(--bg-card)] border-[var(--accent-primary)]/45 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none hover:border-[var(--accent-primary)]'
+            : 'bg-[var(--bg-card)] border-[var(--card-border)] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none hover:border-[var(--accent-primary)]/70'
         }`}
       >
         <button
@@ -351,23 +282,7 @@ export function NoteCard({
               </div>
 
               {/* Translucent frosted glass overlay with centered lock icon above title */}
-              <div
-                className={`absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-white/30 dark:bg-black/30 backdrop-blur-[6px] bg-gradient-to-br from-white/40 via-white/10 to-black/[0.06] dark:from-white/[0.08] dark:via-transparent dark:to-black/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ${
-                  selectionMode ? 'pl-11 pr-5' : 'px-5'
-                }`}
-              >
-                {selectionMode && (
-                  <span
-                    aria-hidden="true"
-                    className={`absolute left-3.5 top-1/2 -translate-y-1/2 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                      selected
-                        ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white dark:text-[#171717]'
-                        : 'border-[var(--text-secondary)]/50 bg-[var(--bg-canvas)]'
-                    }`}
-                  >
-                    {selected && <Check className="h-3 w-3" strokeWidth={2.75} />}
-                  </span>
-                )}
+              <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl px-5 bg-white/30 dark:bg-black/30 backdrop-blur-[6px] bg-gradient-to-br from-white/40 via-white/10 to-black/[0.06] dark:from-white/[0.08] dark:via-transparent dark:to-black/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
 
                 <div className="flex flex-col items-center justify-center gap-1.5 text-center max-w-full min-w-0 drop-shadow-[0_1px_8px_rgba(255,255,255,0.9)] dark:drop-shadow-[0_1px_8px_rgba(0,0,0,0.85)]">
                   <Lock
@@ -383,19 +298,6 @@ export function NoteCard({
             </>
           ) : (
             <>
-              {selectionMode && (
-                <span
-                  aria-hidden="true"
-                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors ${
-                    selected
-                      ? 'border-[var(--accent-primary)] bg-[var(--accent-primary)] text-white dark:text-[#171717]'
-                      : 'border-[var(--text-secondary)]/50 bg-[var(--bg-canvas)]'
-                  }`}
-                >
-                  {selected && <Check className="h-3 w-3" strokeWidth={2.75} />}
-                </span>
-              )}
-
               <div className="min-w-0 flex-1">
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="text-[15px] sm:text-base font-semibold text-[var(--text-primary)] leading-snug line-clamp-1">
@@ -473,7 +375,7 @@ export function NoteCard({
           )}
         </button>
 
-        {!selectionMode && (onRestore || onPermanentDelete) && (
+        {(onRestore || onPermanentDelete) && (
           <div className="flex items-center justify-end gap-2 px-4 pb-3 pt-2 border-t border-[var(--divider)]">
             {onRestore && (
               <button

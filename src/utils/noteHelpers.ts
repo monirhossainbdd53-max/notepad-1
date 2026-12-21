@@ -223,6 +223,20 @@ export function sanitizeNoteThemeElements(root: HTMLElement): void {
       el.removeAttribute('style');
     }
   });
+
+  const tables = Array.from(root.querySelectorAll<HTMLTableElement>('table'));
+  tables.forEach((table) => {
+    if (!table.parentElement || table.parentElement === null) return;
+    if (!table.classList.contains('note-table')) {
+      table.classList.add('note-table');
+    }
+    if (!table.parentElement.classList.contains('note-table-wrap')) {
+      const wrap = document.createElement('div');
+      wrap.className = 'note-table-wrap';
+      table.parentElement.insertBefore(wrap, table);
+      wrap.appendChild(table);
+    }
+  });
 }
 
 export function sanitizeNoteThemeHtml(html: string): string {

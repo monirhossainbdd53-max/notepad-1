@@ -345,7 +345,7 @@ export function FoldersScreen() {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title={`Delete "${deleteTarget?.name}"?`}
-        description="Notes inside this folder will remain safely accessible in All Notes."
+        description="Notes inside this folder will remain safely accessible on Home."
         confirmLabel="Delete Folder"
         onConfirm={() => {
           if (deleteTarget) deleteFolder(deleteTarget.id);
