@@ -13,7 +13,7 @@ export type ScreenName =
   | 'trash'
   | 'settings'
   | 'appearance'
-  | 'account'
+  | 'text-tools'
   | 'premium'
   | 'help'
   | 'about'
@@ -25,7 +25,7 @@ export type EditorCursorTarget =
   | { type: 'body-offset'; offset: number; preferredViewportY?: number }
   | { type: 'body-end' };
 
-export type ThemePreference = 'light' | 'dark' | 'system';
+export type ThemePreference = 'light' | 'sage' | 'dark' | 'system';
 
 export const NOTE_FONT_SIZE_MIN = 12;
 export const NOTE_FONT_SIZE_MAX = 24;

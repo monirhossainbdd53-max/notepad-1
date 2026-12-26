@@ -6,7 +6,6 @@ import {
   Edit3,
   FileDown,
   FileText,
-  Fingerprint,
   FolderInput,
   Loader2,
   Lock,
@@ -107,9 +106,7 @@ export function NoteDetailsScreen() {
     noteLockMethod,
     enableFingerprintLock,
     unlockedNoteIds,
-    unlockNoteSession,
     lockNoteSession,
-    biometricSupported,
     biometryLabel,
     canUseNoteLock,
     requestUpgrade,
@@ -133,7 +130,6 @@ export function NoteDetailsScreen() {
   const [biometricBusy, setBiometricBusy] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
-  const [pinVerifyOpen, setPinVerifyOpen] = useState(false);
   const [pinCreateOpen, setPinCreateOpen] = useState(false);
   const [lockMethodOpen, setLockMethodOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
@@ -144,8 +140,6 @@ export function NoteDetailsScreen() {
   const bodyRef = useRef<HTMLDivElement>(null);
   const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
   const touchStartPosRef = useRef<{ x: number; y: number } | null>(null);
-  const autoBiometricPromptedNoteRef = useRef<string | null>(null);
-  const isMountedRef = useRef(true);
 
   useBackHandler(menuOpen, () => setMenuOpen(false));
   useBackHandler(findOpen, () => {
@@ -214,61 +208,17 @@ export function NoteDetailsScreen() {
     return () => document.removeEventListener('mousedown', onOutside);
   }, [menuOpen]);
 
-  useEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
-
-  const isLockConfiguredForAuto =
+  const isLockConfigured =
     noteLockMethod === 'fingerprint' || (noteLockMethod === 'pin' && Boolean(notePin));
-  const requiresUnlockForAuto = Boolean(
-    note?.isLocked && isLockConfiguredForAuto && !unlockedNoteIds.includes(note.id)
+  const requiresUnlock = Boolean(
+    note?.isLocked && isLockConfigured && !unlockedNoteIds.includes(note.id)
   );
 
   useEffect(() => {
-    if (!note) return;
-    if (!requiresUnlockForAuto) {
-      autoBiometricPromptedNoteRef.current = note.id;
-      return;
+    if (note && requiresUnlock) {
+      navigate('home', { replace: true });
     }
-    if (
-      noteLockMethod === 'fingerprint' &&
-      biometricSupported &&
-      autoBiometricPromptedNoteRef.current !== note.id
-    ) {
-      autoBiometricPromptedNoteRef.current = note.id;
-      void (async () => {
-        if (!isMountedRef.current) return;
-        setBiometricBusy(true);
-        try {
-          const res = await verifyBiometricIdentity({
-            title: note.title.trim() || 'Locked Note',
-            subtitle: `Unlock with ${biometryLabel}`,
-          });
-          if (!isMountedRef.current) return;
-          if (res.verified) {
-            unlockNoteSession(note.id);
-          } else if (!res.cancelled && res.errorMessage) {
-            showToast(res.errorMessage, 'danger');
-          }
-        } finally {
-          if (isMountedRef.current) {
-            setBiometricBusy(false);
-          }
-        }
-      })();
-    }
-  }, [
-    biometricSupported,
-    biometryLabel,
-    note,
-    noteLockMethod,
-    requiresUnlockForAuto,
-    showToast,
-    unlockNoteSession,
-  ]);
+  }, [navigate, note, requiresUnlock]);
 
   if (!note) {
     return (
@@ -287,108 +237,8 @@ export function NoteDetailsScreen() {
     );
   }
 
-  const isLockConfigured = isLockConfiguredForAuto;
-  const requiresPinUnlock = requiresUnlockForAuto;
-
-  const handleBiometricUnlock = async () => {
-    if (biometricBusy) return;
-    setBiometricBusy(true);
-    try {
-      const res = await verifyBiometricIdentity({
-        title: note.title.trim() || 'Locked Note',
-        subtitle: `Unlock with ${biometryLabel}`,
-      });
-      if (!isMountedRef.current) return;
-      if (res.verified) {
-        unlockNoteSession(note.id);
-      } else if (!res.cancelled && res.errorMessage) {
-        showToast(res.errorMessage, 'danger');
-      }
-    } finally {
-      if (isMountedRef.current) {
-        setBiometricBusy(false);
-      }
-    }
-  };
-
-  if (requiresPinUnlock) {
-    const isFingerprintMode = noteLockMethod === 'fingerprint';
-
-    return (
-      <NavigationShell showMobileTabs={false}>
-        <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)]">
-          <header className="sticky top-0 z-30 flex h-[57px] items-center ios-glass-header border-b border-[var(--divider)] px-3 sm:px-6">
-            <button
-              type="button"
-              onClick={goBack}
-              aria-label="Back"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-            >
-              <ChevronLeft className="h-5 w-5" strokeWidth={2} />
-            </button>
-          </header>
-
-          <div className="flex-1 flex flex-col items-center justify-center px-6 text-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-              <Lock className="h-7 w-7" strokeWidth={1.85} />
-            </div>
-            <h1 className="mt-5 text-xl font-bold text-[var(--text-primary)]">
-              {note.title.trim() || 'Locked Note'}
-            </h1>
-            <p className="mt-1.5 text-sm text-[var(--text-secondary)] max-w-xs">
-              {isFingerprintMode
-                ? biometricSupported
-                  ? biometricBusy
-                    ? `Touch the ${biometryLabel.toLowerCase()} sensor to unlock.`
-                    : `This note is locked. Touch the ${biometryLabel.toLowerCase()} sensor or tap below to unlock.`
-                  : `${biometryLabel} is unavailable on this device. Switch to 4-Digit PIN in Settings.`
-                : 'This note is protected. Enter your 4-digit PIN to read or edit its contents.'}
-            </p>
-            {isFingerprintMode ? (
-              <div className="mt-6 flex flex-col items-center gap-2.5">
-                {biometricSupported ? (
-                  <button
-                    type="button"
-                    disabled={biometricBusy}
-                    onClick={() => {
-                      void handleBiometricUnlock();
-                    }}
-                    className="inline-flex items-center justify-center gap-2 min-h-[46px] rounded-full bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] px-6 text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] disabled:opacity-60 cursor-pointer"
-                  >
-                    <Fingerprint className="h-4.5 w-4.5" strokeWidth={2} />
-                    {biometricBusy ? `Waiting for ${biometryLabel}...` : `Unlock with ${biometryLabel}`}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => navigate('settings')}
-                    className="min-h-[46px] rounded-full bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] px-6 text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] cursor-pointer"
-                  >
-                    Open Settings
-                  </button>
-                )}
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setPinVerifyOpen(true)}
-                className="mt-6 min-h-[46px] rounded-full bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] px-6 text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] cursor-pointer"
-              >
-                Unlock Note
-              </button>
-            )}
-          </div>
-
-          <PinDialog
-            open={pinVerifyOpen}
-            mode="verify"
-            expectedPin={notePin}
-            onSuccess={() => unlockNoteSession(note.id)}
-            onClose={() => setPinVerifyOpen(false)}
-          />
-        </div>
-      </NavigationShell>
-    );
+  if (requiresUnlock) {
+    return null;
   }
 
   const folder = getFolderById(note.folderId);
@@ -541,27 +391,28 @@ export function NoteDetailsScreen() {
     <NavigationShell showMobileTabs={false}>
       <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)]">
         {/* Header */}
-        <header className="sticky top-0 z-30 select-none flex h-[57px] items-center justify-between ios-glass-header border-b border-[var(--divider)] px-3 sm:px-6">
+        <header className="sticky top-0 z-30 select-none flex h-[57px] items-center justify-between ios-glass-header border-b border-[var(--divider)] px-2 sm:px-6">
           <button
             type="button"
             onClick={goBack}
             aria-label="Back"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+            className="min-h-[44px] min-w-[40px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer shrink-0"
           >
             <ChevronLeft className="h-5 w-5" strokeWidth={2} />
           </button>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
             {note.isLocked && (
               <button
                 type="button"
                 onClick={() => {
                   lockNoteSession(note.id);
                   showToast('Note locked');
+                  navigate('home', { replace: true });
                 }}
                 aria-label="Lock note now"
                 title="Lock note now"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--accent-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                className="min-h-[44px] min-w-[38px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[var(--accent-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
               >
                 <Lock className="h-[18px] w-[18px]" strokeWidth={1.9} />
               </button>
@@ -571,7 +422,8 @@ export function NoteDetailsScreen() {
               type="button"
               onClick={() => togglePinNote(note.id)}
               aria-label={note.isPinned ? 'Unpin note' : 'Pin note'}
-              className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-colors cursor-pointer ${
+              title={note.isPinned ? 'Unpin' : 'Pin'}
+              className={`min-h-[44px] min-w-[38px] sm:min-w-[44px] flex items-center justify-center rounded-full transition-colors cursor-pointer ${
                 note.isPinned
                   ? 'text-[var(--accent-primary)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -589,7 +441,8 @@ export function NoteDetailsScreen() {
               type="button"
               onClick={() => toggleFavoriteNote(note.id)}
               aria-label={note.isFavorite ? 'Remove from favorites' : 'Add to favorites'}
-              className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full transition-colors cursor-pointer ${
+              title={note.isFavorite ? 'Unfavorite' : 'Favorite'}
+              className={`min-h-[44px] min-w-[38px] sm:min-w-[44px] flex items-center justify-center rounded-full transition-colors cursor-pointer ${
                 note.isFavorite
                   ? 'text-[var(--accent-primary)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -607,7 +460,8 @@ export function NoteDetailsScreen() {
               type="button"
               onClick={() => setShareOpen(true)}
               aria-label="Share note"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+              title="Share"
+              className="min-h-[44px] min-w-[38px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
             >
               <Share2 className="h-[18px] w-[18px]" strokeWidth={1.9} />
             </button>
@@ -617,7 +471,8 @@ export function NoteDetailsScreen() {
                 type="button"
                 onClick={() => setMenuOpen((v) => !v)}
                 aria-label="More options"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                title="More"
+                className="min-h-[44px] min-w-[38px] sm:min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
               >
                 <MoreHorizontal className="h-5 w-5" strokeWidth={1.9} />
               </button>
@@ -645,7 +500,7 @@ export function NoteDetailsScreen() {
                     className="flex w-full min-h-[42px] items-center gap-2.5 px-4 text-sm text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
                   >
                     <Search className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.8} />
-                    Find in Note
+                    Find Text
                   </button>
 
                   <button
@@ -705,6 +560,14 @@ export function NoteDetailsScreen() {
                 </div>
               )}
             </div>
+
+            <button
+              type="button"
+              onClick={() => navigate('edit-note', { noteId: note.id })}
+              className="ml-1 min-h-[40px] px-4 rounded-full bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] text-xs font-semibold text-[var(--bg-card)] dark:text-[#171717] cursor-pointer"
+            >
+              Edit
+            </button>
           </div>
         </header>
 
@@ -907,13 +770,13 @@ export function NoteDetailsScreen() {
               lastTapRef.current = { time: now, x: touch.clientX, y: touch.clientY };
             }
           }}
-          className="flex-1 px-5 sm:px-8 pt-7 pb-16 max-w-3xl w-full min-w-0 mx-auto touch-manipulation"
+          className="flex-1 px-5 sm:px-8 pt-2.5 pb-16 max-w-3xl w-full min-w-0 mx-auto touch-manipulation"
         >
           <div className="w-full overflow-x-auto no-scrollbar">
             <h1
               ref={titleRef}
               onPointerDown={() => setIsBodySelecting(false)}
-              className={`inline-block min-w-full whitespace-nowrap text-[18px] sm:text-[20px] font-semibold tracking-[-0.01em] text-[var(--text-primary)] leading-snug ${
+              className={`inline-block min-w-full whitespace-nowrap text-[16px] sm:text-[18px] font-semibold tracking-[-0.01em] text-[var(--text-primary)] leading-tight py-0.5 ${
                 isBodySelecting ? 'select-none' : 'select-text'
               }`}
             >
@@ -921,7 +784,7 @@ export function NoteDetailsScreen() {
             </h1>
           </div>
 
-          <div className="my-4 h-px bg-[var(--divider)]" />
+          <div className="my-2 h-px bg-[var(--divider)]" />
 
           <div
             ref={bodyRef}
@@ -933,7 +796,7 @@ export function NoteDetailsScreen() {
                 highlightedResult.html ||
                 (extractNoteImages(note.content, legacyImages).length > 0
                   ? ''
-                  : '<p style="color:var(--text-secondary);">This note is empty. Double-tap to start writing.</p>'),
+                  : '<p style="color:var(--text-secondary);">This note is empty. Tap Edit to start writing.</p>'),
             }}
           />
 
@@ -1016,7 +879,7 @@ export function NoteDetailsScreen() {
                 className="flex w-full min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] cursor-pointer"
               >
                 <Copy className="h-4 w-4" strokeWidth={2} />
-                Copy Plain Text
+                Copy Text
               </button>
 
               <button
@@ -1034,11 +897,11 @@ export function NoteDetailsScreen() {
                 )}
                 {exportingPdf
                   ? isGuest
-                    ? 'Downloading PDF...'
+                    ? 'Saving PDF...'
                     : 'Saving PDF to Drive...'
                   : isGuest
-                  ? 'Download PDF'
-                  : 'Download PDF to Google Drive'}
+                  ? 'Save as PDF'
+                  : 'Save PDF to Google Drive'}
               </button>
 
               <button
@@ -1056,11 +919,11 @@ export function NoteDetailsScreen() {
                 )}
                 {exportingText
                   ? isGuest
-                    ? 'Downloading Text...'
-                    : 'Saving Text to Drive...'
+                    ? 'Saving text...'
+                    : 'Saving text to Drive...'
                   : isGuest
-                  ? 'Download Text (.txt)'
-                  : 'Download Text (.txt) to Google Drive'}
+                  ? 'Save as Text (.txt)'
+                  : 'Save Text (.txt) to Google Drive'}
               </button>
 
               {exportError && (
@@ -1074,8 +937,8 @@ export function NoteDetailsScreen() {
 
         <ConfirmDialog
           open={deleteOpen}
-          title="Delete Note?"
-          description="This note will be moved to Trash where you can restore or permanently delete it."
+          title="Move to Trash?"
+          description="You can bring this note back from Trash within 60 days."
           confirmLabel="Move to Trash"
           onConfirm={() => {
             deleteNote(note.id);

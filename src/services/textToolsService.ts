@@ -181,3 +181,57 @@ export async function saveTextToolsConfig(
   cacheTextToolsConfig(normalized);
   return normalized;
 }
+
+export const MAX_SELECTED_TEXT_TOOLS = 10;
+
+const USER_SELECTED_TOOLS_KEY = 'notes_user_selected_text_tools_v1';
+
+export const DEFAULT_SELECTED_TEXT_TOOLS: TextToolId[] = [
+  'bold',
+  'italic',
+  'underline',
+  'highlight',
+  'text_color',
+  'bullet_list',
+  'text_size',
+  'insert_link',
+  'add_image',
+  'voice_typing',
+];
+
+const VALID_TOOL_IDS = new Set<string>(TEXT_TOOLS_CATALOG.map((item) => item.id));
+
+export function normalizeSelectedTextTools(raw: unknown): TextToolId[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_SELECTED_TEXT_TOOLS];
+  const unique: TextToolId[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && VALID_TOOL_IDS.has(item)) {
+      const id = item as TextToolId;
+      if (!unique.includes(id)) {
+        unique.push(id);
+      }
+    }
+    if (unique.length >= MAX_SELECTED_TEXT_TOOLS) break;
+  }
+  return unique;
+}
+
+export function loadSelectedTextTools(): TextToolId[] {
+  try {
+    const raw = localStorage.getItem(USER_SELECTED_TOOLS_KEY);
+    if (!raw) return [...DEFAULT_SELECTED_TEXT_TOOLS];
+    return normalizeSelectedTextTools(JSON.parse(raw));
+  } catch {
+    return [...DEFAULT_SELECTED_TEXT_TOOLS];
+  }
+}
+
+export function saveSelectedTextTools(tools: TextToolId[]): void {
+  try {
+    const normalized = normalizeSelectedTextTools(tools);
+    localStorage.setItem(USER_SELECTED_TOOLS_KEY, JSON.stringify(normalized));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+

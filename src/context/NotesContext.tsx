@@ -43,6 +43,7 @@ import {
 import {
   checkBiometricAvailability,
   subscribeBiometryChange,
+  verifyBiometricIdentity,
 } from '../utils/biometricHelper';
 import {
   restorePurchaseOnServer,
@@ -63,8 +64,12 @@ import {
   subscribeAboutAppConfig,
 } from '../services/aboutAppService';
 import {
+  DEFAULT_SELECTED_TEXT_TOOLS,
   DEFAULT_TEXT_TOOLS_CONFIG,
+  MAX_SELECTED_TEXT_TOOLS,
   loadCachedTextToolsConfig,
+  loadSelectedTextTools,
+  saveSelectedTextTools,
   saveTextToolsConfig,
   subscribeTextToolsConfig,
 } from '../services/textToolsService';
@@ -119,6 +124,13 @@ interface NavigateOptions {
   cursorTarget?: EditorCursorTarget | null;
 }
 
+interface PendingUnlock {
+  noteId: string;
+  targetScreen: ScreenName;
+  options?: NavigateOptions;
+  noteTitle: string;
+}
+
 interface NotesContextValue {
   screen: ScreenName;
   navigate: (next: ScreenName, options?: NavigateOptions) => void;
@@ -163,6 +175,9 @@ interface NotesContextValue {
   updateAdminTextToolsConfig: (
     nextTools: Record<TextToolId, TextToolRule>
   ) => Promise<boolean>;
+  selectedTextTools: TextToolId[];
+  toggleSelectedTextTool: (id: TextToolId) => boolean;
+  resetSelectedTextTools: () => void;
   appControlsConfig: AppControlsConfig;
   appControlsSyncError: string | null;
   appControlsSaving: boolean;
@@ -184,6 +199,9 @@ interface NotesContextValue {
   biometricSupported: boolean;
   biometryLabel: string;
   unlockedNoteIds: string[];
+  pendingUnlock: PendingUnlock | null;
+  confirmPendingUnlock: () => void;
+  cancelPendingUnlock: () => void;
   unlockNoteSession: (noteId: string) => void;
   lockNoteSession: (noteId: string) => void;
   toggleLockNote: (noteId: string) => void;
@@ -292,7 +310,10 @@ function loadInitialState(): PersistedState {
       notes: cleanedNotes,
       folders: loadedFolders,
       theme:
-        parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system'
+        parsed.theme === 'light' ||
+        parsed.theme === 'sage' ||
+        parsed.theme === 'dark' ||
+        parsed.theme === 'system'
           ? parsed.theme
           : 'system',
       noteFontSize: normalizeNoteFontSize(parsed.noteFontSize),
@@ -361,6 +382,10 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   const [biometricSupported, setBiometricSupported] = useState<boolean>(false);
   const [biometryLabel, setBiometryLabel] = useState<string>('Fingerprint');
   const [unlockedNoteIds, setUnlockedNoteIds] = useState<string[]>([]);
+  const [pendingUnlock, setPendingUnlock] = useState<PendingUnlock | null>(null);
+  const pendingUnlockRef = useRef<PendingUnlock | null>(null);
+  pendingUnlockRef.current = pendingUnlock;
+  const biometricUnlockingRef = useRef(false);
   const [upgradePromptReason, setUpgradePromptReason] = useState<string | null>(null);
 
   const [systemDark, setSystemDark] = useState<boolean>(() => {
@@ -381,6 +406,9 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   const [aboutSaving, setAboutSaving] = useState(false);
   const [textToolsConfig, setTextToolsConfig] = useState<TextToolsConfig>(() =>
     loadCachedTextToolsConfig()
+  );
+  const [selectedTextTools, setSelectedTextTools] = useState<TextToolId[]>(() =>
+    loadSelectedTextTools()
   );
   const [textToolsSyncError, setTextToolsSyncError] = useState<string | null>(null);
   const [textToolsSaving, setTextToolsSaving] = useState(false);
@@ -460,16 +488,13 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     return () => mq.removeEventListener('change', onChange);
   }, []);
 
-  const resolvedTheme: 'light' | 'dark' =
+  const resolvedTheme: 'light' | 'sage' | 'dark' =
     theme === 'system' ? (systemDark ? 'dark' : 'light') : theme;
 
   useEffect(() => {
     const root = document.documentElement;
-    if (resolvedTheme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
+    root.classList.toggle('dark', resolvedTheme === 'dark');
+    root.classList.toggle('sage', resolvedTheme === 'sage');
   }, [resolvedTheme]);
 
   const hasPaidSubscription = useMemo(() => {
@@ -847,7 +872,7 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const navigate = useCallback(
+  const performNavigate = useCallback(
     (next: ScreenName, options?: NavigateOptions) => {
       if (next === 'premium' && !canViewSubscriptionPage) {
         return;
@@ -883,6 +908,93 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     },
     [canViewSubscriptionPage]
   );
+
+  const navigate = useCallback(
+    (next: ScreenName, options?: NavigateOptions) => {
+      if (
+        (next === 'note-details' || next === 'edit-note') &&
+        options?.noteId
+      ) {
+        const targetNote = notes.find((n) => n.id === options.noteId);
+        const lockConfigured =
+          noteLockMethod === 'fingerprint' ||
+          (noteLockMethod === 'pin' && Boolean(notePin));
+        if (
+          targetNote?.isLocked &&
+          lockConfigured &&
+          !unlockedNoteIds.includes(targetNote.id)
+        ) {
+          const noteTitle = targetNote.title.trim() || 'Locked Note';
+          if (noteLockMethod === 'fingerprint') {
+            if (!biometricSupported) {
+              showToast(
+                `${biometryLabel} is unavailable on this device. Switch to 4-Digit PIN in Settings.`,
+                'danger'
+              );
+              return;
+            }
+            if (biometricUnlockingRef.current) return;
+            biometricUnlockingRef.current = true;
+            void (async () => {
+              try {
+                const res = await verifyBiometricIdentity({
+                  title: noteTitle,
+                  subtitle: `Unlock with ${biometryLabel}`,
+                });
+                if (res.verified) {
+                  setUnlockedNoteIds((prev) =>
+                    prev.includes(targetNote.id) ? prev : [...prev, targetNote.id]
+                  );
+                  performNavigate(next, options);
+                } else if (!res.cancelled && res.errorMessage) {
+                  showToast(res.errorMessage, 'danger');
+                }
+              } finally {
+                biometricUnlockingRef.current = false;
+              }
+            })();
+            return;
+          }
+          if (noteLockMethod === 'pin' && notePin) {
+            setPendingUnlock({
+              noteId: targetNote.id,
+              targetScreen: next,
+              options,
+              noteTitle,
+            });
+            return;
+          }
+        }
+      }
+      performNavigate(next, options);
+    },
+    [
+      biometricSupported,
+      biometryLabel,
+      noteLockMethod,
+      notePin,
+      notes,
+      performNavigate,
+      showToast,
+      unlockedNoteIds,
+    ]
+  );
+
+  const confirmPendingUnlock = useCallback(() => {
+    const curr = pendingUnlockRef.current;
+    if (!curr) return;
+    pendingUnlockRef.current = null;
+    setPendingUnlock(null);
+    setUnlockedNoteIds((prev) =>
+      prev.includes(curr.noteId) ? prev : [...prev, curr.noteId]
+    );
+    performNavigate(curr.targetScreen, curr.options);
+  }, [performNavigate]);
+
+  const cancelPendingUnlock = useCallback(() => {
+    pendingUnlockRef.current = null;
+    setPendingUnlock(null);
+  }, []);
 
   const goBack = useCallback(() => {
     const prevLen = historyRef.current.length;
@@ -1081,6 +1193,42 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     },
     [isAdmin, showToast]
   );
+
+  const toggleSelectedTextTool = useCallback(
+    (id: TextToolId): boolean => {
+      if (selectedTextTools.includes(id)) {
+        const next = selectedTextTools.filter((item) => item !== id);
+        setSelectedTextTools(next);
+        saveSelectedTextTools(next);
+        return true;
+      }
+
+      const activeEnabledCount = selectedTextTools.filter(
+        (toolId) => textToolsConfig.tools[toolId]?.enabled !== false
+      ).length;
+
+      if (activeEnabledCount >= MAX_SELECTED_TEXT_TOOLS) {
+        showToast(
+          `Maximum ${MAX_SELECTED_TEXT_TOOLS} tools allowed. Remove one first.`,
+          'danger'
+        );
+        return false;
+      }
+
+      const next = [...selectedTextTools, id];
+      setSelectedTextTools(next);
+      saveSelectedTextTools(next);
+      return true;
+    },
+    [selectedTextTools, textToolsConfig.tools, showToast]
+  );
+
+  const resetSelectedTextTools = useCallback(() => {
+    const next = [...DEFAULT_SELECTED_TEXT_TOOLS];
+    setSelectedTextTools(next);
+    saveSelectedTextTools(next);
+    showToast('Default 10 tools restored');
+  }, [showToast]);
 
   const updateAdminAppControlsConfig = useCallback(
     async (
@@ -1551,6 +1699,9 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     textToolsSyncError,
     textToolsSaving,
     updateAdminTextToolsConfig,
+    selectedTextTools,
+    toggleSelectedTextTool,
+    resetSelectedTextTools,
     appControlsConfig,
     appControlsSyncError,
     appControlsSaving,
@@ -1570,6 +1721,9 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     biometricSupported,
     biometryLabel,
     unlockedNoteIds,
+    pendingUnlock,
+    confirmPendingUnlock,
+    cancelPendingUnlock,
     unlockNoteSession,
     lockNoteSession,
     toggleLockNote,

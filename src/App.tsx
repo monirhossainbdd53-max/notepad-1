@@ -4,7 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 import { AppUpdateDialog } from './components/AppUpdateDialog';
-import { UpgradePromptDialog } from './components/PinDialog';
+import { PinDialog, UpgradePromptDialog } from './components/PinDialog';
 import { NotesProvider, useNotes } from './context/NotesContext';
 import {
   AppUpdateInfo,
@@ -29,7 +29,7 @@ import { ArchiveScreen } from './screens/ArchiveScreen';
 import { TrashScreen } from './screens/TrashScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { AppearanceScreen } from './screens/AppearanceScreen';
-import { AccountScreen } from './screens/AccountScreen';
+import { TextToolsScreen } from './screens/TextToolsScreen';
 import { PremiumScreen } from './screens/PremiumScreen';
 import { HelpSupportScreen } from './screens/HelpSupportScreen';
 import { AboutAppScreen } from './screens/AboutAppScreen';
@@ -45,6 +45,10 @@ function ScreenRouter() {
     dismissUpgradePrompt,
     canViewSubscriptionPage,
     navigate,
+    notePin,
+    pendingUnlock,
+    confirmPendingUnlock,
+    cancelPendingUnlock,
   } = useNotes();
 
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
@@ -184,8 +188,8 @@ function ScreenRouter() {
         return <SettingsScreen />;
       case 'appearance':
         return <AppearanceScreen />;
-      case 'account':
-        return <AccountScreen />;
+      case 'text-tools':
+        return <TextToolsScreen />;
       case 'premium':
         return canViewSubscriptionPage ? <PremiumScreen /> : <NotesHomeScreen />;
       case 'help':
@@ -212,6 +216,15 @@ function ScreenRouter() {
           onClose={dismissUpgradePrompt}
         />
       )}
+
+      <PinDialog
+        open={Boolean(pendingUnlock)}
+        mode="verify"
+        expectedPin={notePin}
+        title={pendingUnlock?.noteTitle || 'Locked Note'}
+        onSuccess={() => confirmPendingUnlock()}
+        onClose={() => cancelPendingUnlock()}
+      />
 
       {screen !== 'splash' && (
         <AppUpdateDialog

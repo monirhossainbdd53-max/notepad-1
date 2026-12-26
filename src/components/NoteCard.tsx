@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Archive, Image as ImageIcon, Lock, Pin, RotateCcw, Star, Trash2 } from 'lucide-react';
+import { Archive, Check, Image as ImageIcon, Lock, Pin, RotateCcw, Star, Trash2 } from 'lucide-react';
 import { useNotes } from '../context/NotesContext';
 import { Folder, Note } from '../types/notes';
 import { extractNoteImages, formatNoteDate, getNotePreview } from '../utils/noteHelpers';
@@ -15,6 +15,9 @@ interface NoteCardProps {
   footerBadge?: string;
   previewLines?: 1 | 2;
   highlightedBorder?: boolean;
+  selected?: boolean;
+  selectionMode?: boolean;
+  onLongPress?: () => void;
 }
 
 export function NoteCard({
@@ -28,11 +31,14 @@ export function NoteCard({
   footerBadge,
   previewLines = 2,
   highlightedBorder = false,
+  selected = false,
+  selectionMode = false,
+  onLongPress,
 }: NoteCardProps) {
   const { archiveNote, deleteNote } = useNotes();
   const [imgError, setImgError] = useState(false);
 
-  const canSwipe = swipeable ?? (!onRestore && !onPermanentDelete);
+  const canSwipe = !selectionMode && (swipeable ?? (!onRestore && !onPermanentDelete));
 
   const containerRef = useRef<HTMLDivElement>(null);
   const startXRef = useRef(0);
@@ -41,6 +47,15 @@ export function NoteCard({
   const pointerActiveRef = useRef(false);
   const draggedRef = useRef(false);
   const offsetXRef = useRef(0);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressTriggeredRef = useRef(false);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
 
   const [offsetX, setOffsetX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -50,7 +65,14 @@ export function NoteCard({
     setOffsetX(0);
     setDismissDirection(null);
     setIsDragging(false);
+    clearLongPress();
   }, [note.id]);
+
+  useEffect(() => {
+    return () => {
+      clearLongPress();
+    };
+  }, []);
 
   const getThreshold = () => {
     const width = containerRef.current?.offsetWidth || 320;
@@ -59,16 +81,21 @@ export function NoteCard({
 
   useEffect(() => {
     const handleWindowMove = (e: PointerEvent) => {
-      if (!canSwipe || !pointerActiveRef.current) return;
-
       const dx = e.clientX - startXRef.current;
       const dy = e.clientY - startYRef.current;
+
+      if (Math.hypot(dx, dy) > 10) {
+        clearLongPress();
+      }
+
+      if (!canSwipe || !pointerActiveRef.current) return;
 
       if (!axisRef.current) {
         if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
         if (Math.abs(dx) > Math.abs(dy) * 1.15) {
           axisRef.current = 'x';
           draggedRef.current = true;
+          clearLongPress();
           setIsDragging(true);
         } else {
           axisRef.current = 'y';
@@ -84,6 +111,7 @@ export function NoteCard({
     };
 
     const handleWindowUp = () => {
+      clearLongPress();
       if (!canSwipe || !pointerActiveRef.current) return;
       pointerActiveRef.current = false;
       const currentX = offsetXRef.current;
@@ -135,9 +163,28 @@ export function NoteCard({
       draggedRef.current = false;
       axisRef.current = null;
     }
+
+    if (onLongPress && !selectionMode) {
+      clearLongPress();
+      longPressTriggeredRef.current = false;
+      longPressTimerRef.current = window.setTimeout(() => {
+        longPressTimerRef.current = null;
+        longPressTriggeredRef.current = true;
+        pointerActiveRef.current = false;
+        axisRef.current = null;
+        offsetXRef.current = 0;
+        setOffsetX(0);
+        setIsDragging(false);
+        onLongPress();
+      }, 450);
+    }
   };
 
   const handleCardClick = () => {
+    if (longPressTriggeredRef.current) {
+      longPressTriggeredRef.current = false;
+      return;
+    }
     if (draggedRef.current) {
       draggedRef.current = false;
       return;
@@ -198,6 +245,13 @@ export function NoteCard({
       {/* Foreground Note Card */}
       <article
         onPointerDown={handlePointerDown}
+        onContextMenu={(e) => {
+          if (!onLongPress) return;
+          e.preventDefault();
+          clearLongPress();
+          longPressTriggeredRef.current = true;
+          onLongPress();
+        }}
         style={{
           transform: `translate3d(${offsetX}px, 0, 0)`,
           opacity: dismissDirection ? 0 : 1,
@@ -206,18 +260,35 @@ export function NoteCard({
             : 'transform 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 180ms ease',
         }}
         className={`relative z-10 rounded-2xl transition-colors ${
-          highlightedBorder ? 'border-2' : 'border'
+          selected || highlightedBorder ? 'border-2' : 'border'
         } ${
-          highlightedBorder
-            ? 'bg-[var(--bg-card)] border-[var(--accent-primary)]/45 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none hover:border-[var(--accent-primary)]'
-            : 'bg-[var(--bg-card)] border-[var(--card-border)] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none hover:border-[var(--accent-primary)]/70'
+          selected
+            ? 'bg-[var(--accent-soft)]/50 border-[var(--accent-primary)] shadow-[0_1px_4px_rgba(0,0,0,0.06)] dark:shadow-none'
+            : highlightedBorder
+              ? 'bg-[var(--bg-card)] border-[var(--accent-primary)]/45 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none hover:border-[var(--accent-primary)]'
+              : 'bg-[var(--bg-card)] border-[var(--card-border)] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-none hover:border-[var(--accent-primary)]/70'
         }`}
       >
+        {selectionMode && (
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute top-2.5 right-2.5 z-20 flex h-5 w-5 items-center justify-center rounded-full border-2 transition-colors ${
+              selected
+                ? 'bg-[var(--accent-primary)] border-[var(--accent-primary)] text-white dark:text-[#171717]'
+                : 'bg-[var(--bg-card)]/90 border-[var(--text-secondary)]/45'
+            }`}
+          >
+            {selected && <Check className="h-3 w-3" strokeWidth={3} />}
+          </span>
+        )}
         <button
           type="button"
           onClick={handleCardClick}
+          aria-pressed={selectionMode ? selected : undefined}
           aria-label={isLocked ? `${titleText}, locked note` : undefined}
-          className="relative overflow-hidden w-full text-left p-3 sm:p-3.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-2xl flex items-start justify-between gap-3"
+          className={`relative overflow-hidden w-full text-left p-3 sm:p-3.5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-primary)] rounded-2xl flex items-start justify-between gap-3 ${
+            selectionMode ? 'pr-9' : ''
+          }`}
         >
           {isLocked ? (
             <>

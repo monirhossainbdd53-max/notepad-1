@@ -84,7 +84,7 @@ export function NavigationShell({
       return (
         screen === 'settings' ||
         screen === 'appearance' ||
-        screen === 'account' ||
+        screen === 'text-tools' ||
         screen === 'premium' ||
         screen === 'help' ||
         screen === 'about'
@@ -108,7 +108,8 @@ export function NavigationShell({
         <div className="flex items-center justify-between px-2 mb-5">
           <button
             type="button"
-            onClick={() => navigate('home')}
+            onClick={() => navigate('about')}
+            aria-label="About App"
             className="flex items-center gap-2.5 text-left cursor-pointer"
           >
             <img

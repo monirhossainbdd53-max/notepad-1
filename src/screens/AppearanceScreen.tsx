@@ -1,5 +1,5 @@
 import React, { useCallback, useRef } from 'react';
-import { ChevronLeft, MoonStar, Sun, SunMoon } from 'lucide-react';
+import { ChevronLeft, Leaf, MoonStar, Sun, SunMoon } from 'lucide-react';
 import { NavigationShell } from '../components/NavigationShell';
 import { useNotes } from '../context/NotesContext';
 import { NOTE_FONT_SIZE_MAX, NOTE_FONT_SIZE_MIN } from '../types/notes';
@@ -21,6 +21,7 @@ export function AppearanceScreen() {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const isSystemActive = theme === 'system';
   const isLightActive = theme === 'light';
+  const isSageActive = theme === 'sage';
   const isDarkActive = theme === 'dark';
 
   const clampedSize = Math.min(
@@ -96,7 +97,7 @@ export function AppearanceScreen() {
           <h2 className="px-1 mb-2.5 text-xs font-semibold text-[var(--text-secondary)]">
             Theme Mode
           </h2>
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => setTheme('system')}
@@ -136,7 +137,7 @@ export function AppearanceScreen() {
             >
               <Sun
                 className={`h-6 w-6 shrink-0 ${
-                  isLightActive ? 'text-[var(--accent-primary)]' : 'text-[#73977B]'
+                  isLightActive ? 'text-[var(--accent-primary)]' : 'text-[#2563EB]'
                 }`}
                 strokeWidth={isLightActive ? 2.1 : 1.85}
               />
@@ -153,6 +154,33 @@ export function AppearanceScreen() {
 
             <button
               type="button"
+              onClick={() => setTheme('sage')}
+              aria-pressed={isSageActive}
+              className={`relative flex min-h-[90px] sm:min-h-[96px] flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3.5 text-center transition-all cursor-pointer ${
+                isSageActive
+                  ? 'bg-[var(--accent-soft)] border-[var(--accent-primary)] shadow-sm'
+                  : 'bg-[var(--bg-card)] border-[var(--card-border)] hover:border-[var(--accent-primary)]/70 shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
+              }`}
+            >
+              <Leaf
+                className={`h-6 w-6 shrink-0 ${
+                  isSageActive ? 'text-[var(--accent-primary)]' : 'text-[#73977B]'
+                }`}
+                strokeWidth={isSageActive ? 2.1 : 1.85}
+              />
+              <span
+                className={`text-xs leading-tight tracking-tight ${
+                  isSageActive
+                    ? 'font-semibold text-[var(--accent-primary)]'
+                    : 'font-medium text-[var(--text-primary)]'
+                }`}
+              >
+                Sage Green
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setTheme('dark')}
               aria-pressed={isDarkActive}
               className={`relative flex min-h-[90px] sm:min-h-[96px] flex-col items-center justify-center gap-2 rounded-2xl border px-2 py-3.5 text-center transition-all cursor-pointer ${
@@ -163,7 +191,7 @@ export function AppearanceScreen() {
             >
               <MoonStar
                 className={`h-6 w-6 shrink-0 ${
-                  isDarkActive ? 'text-[var(--accent-primary)]' : 'text-[#D9B65B]'
+                  isDarkActive ? 'text-[var(--accent-primary)]' : 'text-[#CBB06E]'
                 }`}
                 strokeWidth={isDarkActive ? 2.1 : 1.85}
               />

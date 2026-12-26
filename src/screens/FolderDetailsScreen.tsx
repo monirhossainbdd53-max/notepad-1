@@ -4,24 +4,28 @@ import {
   Edit2,
   FileText,
   Folder as FolderIcon,
+  FolderInput,
   MoreHorizontal,
   Plus,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
-import { ConfirmDialog, FolderNameDialog } from '../components/ConfirmDialog';
+import { ConfirmDialog, FolderNameDialog, FolderPickerDialog } from '../components/ConfirmDialog';
 import { NavigationShell } from '../components/NavigationShell';
 import { NoteCard } from '../components/NoteCard';
-import { useNotes } from '../context/NotesContext';
+import { useBackHandler, useNotes } from '../context/NotesContext';
 import { CV_GENERATION_FOLDER_ID } from '../data/initialData';
 
 export function FolderDetailsScreen() {
   const {
     activeFolderId,
     activeNotes,
+    folders,
     getFolderById,
     renameFolder,
     deleteFolder,
+    moveNoteToFolder,
     createNote,
     navigate,
     goBack,
@@ -34,7 +38,25 @@ export function FolderDetailsScreen() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [movePickerOpen, setMovePickerOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const selectionMode = selectedIds.length > 0;
+  useBackHandler(selectionMode, () => setSelectedIds([]));
+
+  const toggleSelectNote = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleMoveSelected = (targetFolderId: string) => {
+    selectedIds.forEach((id) => {
+      moveNoteToFolder(id, targetFolderId);
+    });
+    setSelectedIds([]);
+  };
 
   useEffect(() => {
     const onOutside = (e: MouseEvent) => {
@@ -203,7 +225,16 @@ export function FolderDetailsScreen() {
                 note={note}
                 folder={folder}
                 showFolderName={false}
-                onClick={() => navigate('note-details', { noteId: note.id })}
+                selected={selectedIds.includes(note.id)}
+                selectionMode={selectionMode}
+                onLongPress={() => setSelectedIds([note.id])}
+                onClick={() => {
+                  if (selectionMode) {
+                    toggleSelectNote(note.id);
+                    return;
+                  }
+                  navigate('note-details', { noteId: note.id });
+                }}
               />
             ))}
           </div>
@@ -229,6 +260,40 @@ export function FolderDetailsScreen() {
           navigate('folders');
         }}
         onClose={() => setDeleteOpen(false)}
+      />
+
+      {selectionMode && (
+        <div className="fixed inset-x-0 bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-40 flex justify-center px-4">
+          <div className="flex items-center gap-3 rounded-full bg-[var(--bg-card)] border border-[var(--card-border)] px-3 py-2 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.18)] dark:shadow-[0_10px_28px_-4px_rgba(0,0,0,0.55)]">
+            <button
+              type="button"
+              onClick={() => setSelectedIds([])}
+              aria-label="Cancel selection"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+            >
+              <X className="h-4 w-4" strokeWidth={2.2} />
+            </button>
+            <span className="text-sm font-semibold text-[var(--text-primary)] tabular-nums pr-1">
+              {selectedIds.length} selected
+            </span>
+            <button
+              type="button"
+              onClick={() => setMovePickerOpen(true)}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] px-4 text-xs font-semibold text-[var(--bg-card)] dark:text-[#171717] cursor-pointer"
+            >
+              <FolderInput className="h-3.5 w-3.5" strokeWidth={2.1} />
+              <span>Move</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      <FolderPickerDialog
+        open={movePickerOpen}
+        folders={folders}
+        selectedFolderId={folder.id}
+        onSelect={handleMoveSelected}
+        onClose={() => setMovePickerOpen(false)}
       />
     </NavigationShell>
   );

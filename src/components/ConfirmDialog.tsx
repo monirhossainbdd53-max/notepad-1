@@ -143,11 +143,11 @@ export function FolderNameDialog({
         <input
           type="text"
           value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Folder name"
+          onChange={(e) => setName(e.target.value.slice(0, 8))}
+          placeholder="Folder name (max 8)"
           aria-label="Folder name"
           autoFocus
-          maxLength={40}
+          maxLength={8}
           className="w-full min-h-[46px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-4 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)]"
         />
 

@@ -30,11 +30,11 @@ export function ArchiveScreen() {
             <ChevronLeft className="h-5 w-5" strokeWidth={2} />
           </button>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-            Archived Notes
+            Archived
           </h1>
         </div>
         <p className="mt-1 text-xs text-[var(--text-secondary)] pl-12 lg:pl-0 tabular-nums">
-          {archivedNotes.length} {archivedNotes.length === 1 ? 'archived note' : 'archived notes'}
+          {archivedNotes.length} {archivedNotes.length === 1 ? 'note' : 'notes'}
         </p>
       </header>
 
@@ -46,7 +46,7 @@ export function ArchiveScreen() {
             </div>
             <h2 className="mt-4 text-base font-semibold">No archived notes</h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)] max-w-xs">
-              Notes you archive stay safely stored here out of your main list.
+              Notes you archive stay safe here, away from your main list.
             </p>
           </div>
         ) : (
@@ -67,8 +67,8 @@ export function ArchiveScreen() {
 
       <ConfirmDialog
         open={Boolean(deleteId)}
-        title="Delete Note Forever?"
-        description="This action cannot be undone. The archived note will be permanently removed."
+        title="Delete Forever?"
+        description="This can't be undone. This note will be removed permanently."
         confirmLabel="Delete Forever"
         onConfirm={() => {
           if (deleteId) permanentlyDeleteNote(deleteId);

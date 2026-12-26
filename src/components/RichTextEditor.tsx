@@ -5,6 +5,8 @@ import {
   Check,
   CheckSquare,
   Code2,
+  Copy,
+  ExternalLink,
   GripHorizontal,
   GripVertical,
   Heading2,
@@ -22,6 +24,7 @@ import {
   Minus,
   Palette,
   PenTool,
+  Pencil,
   Plus,
   Quote,
   Redo2,
@@ -33,6 +36,7 @@ import {
   Trash2,
   Underline,
   Undo2,
+  Unlink,
   X,
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
@@ -375,7 +379,14 @@ export function RichTextEditor({
   initialCursorTarget = null,
   headerOverlay = false,
 }: RichTextEditorProps) {
-  const { isPremium, maxImagesAllowed, requestUpgrade, showToast, textToolsConfig } = useNotes();
+  const {
+    isPremium,
+    maxImagesAllowed,
+    requestUpgrade,
+    showToast,
+    textToolsConfig,
+    selectedTextTools,
+  } = useNotes();
   const toolRules = textToolsConfig.tools;
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -516,6 +527,11 @@ export function RichTextEditor({
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
   const [linkText, setLinkText] = useState('');
+  const [editingLink, setEditingLink] = useState(false);
+  const activeLinkElRef = useRef<HTMLAnchorElement | null>(null);
+  const [activeLinkInfo, setActiveLinkInfo] = useState<{ href: string; label: string } | null>(
+    null
+  );
   const [isListening, setIsListening] = useState(false);
   const [speechLang, setSpeechLang] = useState<'bn-BD' | 'en-US'>('bn-BD');
   const [interimTranscript, setInterimTranscript] = useState('');
@@ -2801,14 +2817,63 @@ export function RichTextEditor({
     emitChange();
   };
 
+  const closeActiveLinkBar = useCallback(() => {
+    setActiveLinkInfo(null);
+    activeLinkElRef.current = null;
+  }, []);
+
   const handleOpenLinkModal = () => {
     saveSelection();
     setInsertMenuOpen(false);
+    closeActiveLinkBar();
     const sel = window.getSelection();
     const selectedText = sel && editorRef.current?.contains(sel.anchorNode) ? sel.toString() : '';
+    setEditingLink(false);
     setLinkText(selectedText);
     setLinkUrl('');
     setLinkModalOpen(true);
+  };
+
+  const handleEditActiveLink = () => {
+    const el = activeLinkElRef.current;
+    if (!el) return;
+    setEditingLink(true);
+    setLinkUrl(el.getAttribute('href') || '');
+    setLinkText(el.textContent || '');
+    setLinkModalOpen(true);
+  };
+
+  const handleCopyActiveLink = async () => {
+    const href = activeLinkInfo?.href || activeLinkElRef.current?.getAttribute('href') || '';
+    if (!href) return;
+    try {
+      await navigator.clipboard.writeText(href);
+      showToast('Link copied');
+    } catch {
+      showToast('Could not copy link', 'danger');
+    }
+  };
+
+  const handleOpenActiveLink = () => {
+    const href = activeLinkInfo?.href || activeLinkElRef.current?.getAttribute('href') || '';
+    if (!href) return;
+    const anchor = document.createElement('a');
+    anchor.href = href;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  };
+
+  const handleRemoveActiveLink = () => {
+    const el = activeLinkElRef.current;
+    if (!el || !el.parentNode) return;
+    const textNode = document.createTextNode(el.textContent || el.getAttribute('href') || '');
+    el.parentNode.replaceChild(textNode, el);
+    closeActiveLinkBar();
+    emitChange();
+    showToast('Link removed');
   };
 
   const handleConfirmLink = (e: React.FormEvent) => {
@@ -2818,7 +2883,21 @@ export function RichTextEditor({
     const normalizedUrl = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
     const displayText = linkText.trim() || rawUrl;
 
+    if (editingLink && activeLinkElRef.current) {
+      const targetEl = activeLinkElRef.current;
+      targetEl.setAttribute('href', normalizedUrl);
+      targetEl.setAttribute('target', '_blank');
+      targetEl.setAttribute('rel', 'noopener noreferrer');
+      targetEl.textContent = displayText;
+      setLinkModalOpen(false);
+      setEditingLink(false);
+      setActiveLinkInfo({ href: normalizedUrl, label: displayText });
+      emitChange();
+      return;
+    }
+
     setLinkModalOpen(false);
+    setEditingLink(false);
     restoreSavedRange();
 
     const safeHref = normalizedUrl.replace(/"/g, '&quot;');
@@ -2948,7 +3027,7 @@ export function RichTextEditor({
       const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
 
       if (!SpeechRec) {
-        showToast('Voice typing is not supported in this browser');
+        showToast('Voice typing is not supported in this browser', 'danger');
         return;
       }
 
@@ -2959,19 +3038,47 @@ export function RichTextEditor({
       recognition.interimResults = true;
       recognition.lang = activeLang;
 
+      const formatVoiceTranscript = (raw: string, lang: 'bn-BD' | 'en-US') => {
+        let text = raw.replace(/\s+/g, ' ').trim();
+        if (!text) return '';
+        if (lang === 'en-US') {
+          text = text
+            .replace(/\b(full stop|period)\b/gi, '.')
+            .replace(/\bquestion mark\b/gi, '?')
+            .replace(/\bexclamation mark\b/gi, '!')
+            .replace(/\bcomma\b/gi, ',')
+            .replace(/\bnew line\b/gi, '\n')
+            .replace(/\s+([.,?!])/g, '$1')
+            .replace(/(^|[.?!]\s+)([a-z])/g, (_, prefix: string, ch: string) =>
+              `${prefix}${ch.toUpperCase()}`
+            );
+        } else {
+          text = text
+            .replace(/(^|\s)(দাঁড়ি|দাঁড়ি|দাড়ি|দাড়ি)(?=\s|$)/g, '।')
+            .replace(/(^|\s)কমা(?=\s|$)/g, ',')
+            .replace(/(^|\s)প্রশ্নবোধক চিহ্ন(?=\s|$)/g, '?')
+            .replace(/(^|\s)নতুন লাইন(?=\s|$)/g, '\n')
+            .replace(/\s+([।,?!])/g, '$1');
+        }
+        return text;
+      };
+
       recognition.onresult = (event) => {
         let finalText = '';
         let interimText = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const piece = event.results[i][0]?.transcript || '';
           if (event.results[i].isFinal) {
-            finalText += `${piece.trim()} `;
+            const formatted = formatVoiceTranscript(piece, activeLang);
+            if (formatted) {
+              finalText += formatted.endsWith('\n') ? formatted : `${formatted} `;
+            }
           } else {
             interimText += piece;
           }
         }
         setInterimTranscript(interimText.trim());
-        if (finalText.trim() && editorRef.current) {
+        if (finalText && editorRef.current) {
           restoreSavedRange();
           document.execCommand('insertText', false, finalText);
           saveSelection();
@@ -2985,15 +3092,15 @@ export function RichTextEditor({
         setInterimTranscript('');
         if (errCode === 'aborted' || manualStopRef.current) return;
         if (errCode === 'not-allowed' || errCode === 'service-not-allowed') {
-          showToast('Microphone permission denied');
+          showToast('Microphone permission denied', 'danger');
         } else if (errCode === 'no-speech') {
-          showToast('No speech detected. Try again.');
+          showToast('No speech detected. Try again.', 'danger');
         } else if (errCode === 'audio-capture') {
-          showToast('No microphone found');
+          showToast('No microphone found', 'danger');
         } else if (errCode === 'network') {
-          showToast('Network error during voice typing');
+          showToast('Network error during voice typing', 'danger');
         } else {
-          showToast('Could not capture voice input');
+          showToast('Could not capture voice input', 'danger');
         }
       };
 
@@ -3010,7 +3117,7 @@ export function RichTextEditor({
       } catch {
         setIsListening(false);
         setInterimTranscript('');
-        showToast('Microphone permission unavailable');
+        showToast('Microphone permission unavailable', 'danger');
       }
     },
     [emitChange, restoreSavedRange, saveSelection, showToast]
@@ -3041,14 +3148,14 @@ export function RichTextEditor({
       try {
         const { available } = await NativeSpeechRecognition.available();
         if (!available) {
-          showToast('Voice typing is unavailable on this device');
+          showToast('Voice typing is unavailable on this device', 'danger');
           return;
         }
         const perm = await NativeSpeechRecognition.checkPermissions();
         if (perm.speechRecognition !== 'granted') {
           const requested = await NativeSpeechRecognition.requestPermissions();
           if (requested.speechRecognition !== 'granted') {
-            showToast('Microphone permission denied');
+            showToast('Microphone permission denied', 'danger');
             return;
           }
         }
@@ -3115,14 +3222,44 @@ export function RichTextEditor({
   };
 
   const handleInsertChecklist = () => {
-    if (!editorRef.current) return;
-    editorRef.current.focus();
-    const checkHtml =
-      '<div class="note-check-item" data-checked="false">' +
-      '<span class="note-check-box" role="checkbox" aria-checked="false" tabindex="0"></span>' +
-      '<span class="note-check-text">Checklist item</span>' +
-      '</div><p><br></p>';
-    document.execCommand('insertHTML', false, checkHtml);
+    const editor = editorRef.current;
+    if (!editor) return;
+    restoreSavedRange();
+    const item = document.createElement('div');
+    item.className = 'note-check-item';
+    item.setAttribute('data-checked', 'false');
+    const box = document.createElement('span');
+    box.className = 'note-check-box';
+    box.setAttribute('role', 'checkbox');
+    box.setAttribute('aria-checked', 'false');
+    box.setAttribute('tabindex', '0');
+    const textSpan = document.createElement('span');
+    textSpan.className = 'note-check-text';
+    textSpan.innerHTML = '<br>';
+    item.appendChild(box);
+    item.appendChild(textSpan);
+
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
+      let block: Node | null = sel.anchorNode;
+      while (block && block.parentNode !== editor) {
+        block = block.parentNode;
+      }
+      if (block && block.parentNode === editor) {
+        editor.insertBefore(item, block.nextSibling);
+      } else {
+        editor.appendChild(item);
+      }
+    } else {
+      editor.appendChild(item);
+    }
+
+    const nextRange = document.createRange();
+    nextRange.setStart(textSpan, 0);
+    nextRange.collapse(true);
+    sel?.removeAllRanges();
+    sel?.addRange(nextRange);
+    savedRangeRef.current = nextRange.cloneRange();
     emitChange();
   };
 
@@ -3132,7 +3269,11 @@ export function RichTextEditor({
   }, []);
 
   useBackHandler(sizeSliderOpen, closeSizeSlider);
-  useBackHandler(linkModalOpen, () => setLinkModalOpen(false));
+  useBackHandler(linkModalOpen, () => {
+    setLinkModalOpen(false);
+    setEditingLink(false);
+  });
+  useBackHandler(Boolean(activeLinkInfo), closeActiveLinkBar);
 
   const applyFontSizeToActiveGroup = useCallback((nextSize: number, commitHistory: boolean) => {
     const editor = editorRef.current;
@@ -3463,17 +3604,65 @@ export function RichTextEditor({
       return;
     }
 
+    const clickedLink = target.closest('a[href]') as HTMLAnchorElement | null;
+    if (clickedLink && editorRef.current?.contains(clickedLink)) {
+      e.preventDefault();
+      activeLinkElRef.current = clickedLink;
+      setActiveLinkInfo({
+        href: clickedLink.getAttribute('href') || '',
+        label: clickedLink.textContent || clickedLink.getAttribute('href') || '',
+      });
+      return;
+    }
+
+    if (activeLinkInfo) {
+      closeActiveLinkBar();
+    }
+
     const box = target.closest('.note-check-box') as HTMLElement | null;
     if (box) {
       e.preventDefault();
       const item = box.closest('.note-check-item') as HTMLElement | null;
       if (!item) return;
       const isChecked = item.getAttribute('data-checked') === 'true';
-      item.setAttribute('data-checked', isChecked ? 'false' : 'true');
-      box.setAttribute('aria-checked', isChecked ? 'false' : 'true');
-      box.innerHTML = isChecked
-        ? ''
-        : '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+      const nextChecked = !isChecked;
+      item.setAttribute('data-checked', nextChecked ? 'true' : 'false');
+      box.setAttribute('aria-checked', nextChecked ? 'true' : 'false');
+      box.innerHTML = nextChecked
+        ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>'
+        : '';
+
+      const parent = item.parentElement;
+      if (parent) {
+        const group: HTMLElement[] = [item];
+        let prev = item.previousElementSibling as HTMLElement | null;
+        while (prev && prev.classList.contains('note-check-item')) {
+          group.unshift(prev);
+          prev = prev.previousElementSibling as HTMLElement | null;
+        }
+        let next = item.nextElementSibling as HTMLElement | null;
+        while (next && next.classList.contains('note-check-item')) {
+          group.push(next);
+          next = next.nextElementSibling as HTMLElement | null;
+        }
+
+        if (group.length > 1) {
+          if (nextChecked) {
+            const lastItem = group[group.length - 1];
+            if (lastItem !== item) {
+              parent.insertBefore(item, lastItem.nextSibling);
+            }
+          } else {
+            const firstChecked = group.find(
+              (el) => el !== item && el.getAttribute('data-checked') === 'true'
+            );
+            if (firstChecked) {
+              parent.insertBefore(item, firstChecked);
+            }
+          }
+        }
+      }
+
       emitChange();
     } else {
       saveSelection();
@@ -3497,6 +3686,7 @@ export function RichTextEditor({
     translateOpen ||
     insertMenuOpen ||
     Boolean(activeTableContext) ||
+    Boolean(activeLinkInfo) ||
     isListening ||
     tableModalOpen ||
     linkModalOpen ||
@@ -3555,7 +3745,7 @@ export function RichTextEditor({
         ref={scrollContainerRef}
         data-header-scroll-container="true"
         className={`flex-1 min-h-0 overflow-y-auto px-4 sm:px-8 pb-8 ${
-          headerOverlay ? 'pt-[calc(57px+1.5rem)]' : 'pt-6'
+          headerOverlay ? 'pt-[calc(57px+0.5rem)]' : 'pt-2'
         }`}
       >
         <input
@@ -3574,12 +3764,12 @@ export function RichTextEditor({
           }}
           placeholder="Note title"
           aria-label="Note title"
-          className={`w-full bg-transparent text-[18px] sm:text-[20px] font-semibold tracking-[-0.01em] leading-snug text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none ${
+          className={`w-full bg-transparent text-[16px] sm:text-[18px] font-semibold tracking-[-0.01em] leading-tight py-0.5 text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none ${
             isBodyFocused ? 'select-none' : ''
           }`}
         />
 
-        <div className="my-4 h-px bg-[var(--divider)]" />
+        <div className="my-2 h-px bg-[var(--divider)]" />
 
         <div ref={editorWrapperRef} className="relative">
           {dropIndicatorTop !== null && (
@@ -3834,6 +4024,101 @@ export function RichTextEditor({
                 saveSelection();
                 emitChange();
                 return;
+              }
+
+              const activeCheckItem = anchorEl?.closest('.note-check-item') as HTMLElement | null;
+              if (
+                activeCheckItem &&
+                editorRef.current?.contains(activeCheckItem) &&
+                !e.ctrlKey &&
+                !e.metaKey &&
+                !e.altKey
+              ) {
+                const textSpan = activeCheckItem.querySelector(
+                  '.note-check-text'
+                ) as HTMLElement | null;
+
+                if (e.key === 'Enter' && textSpan && sel && sel.rangeCount > 0) {
+                  e.preventDefault();
+                  const currentText = (textSpan.textContent || '').replace(/\u200B/g, '').trim();
+
+                  if (!currentText) {
+                    const p = document.createElement('p');
+                    p.innerHTML = '<br>';
+                    activeCheckItem.replaceWith(p);
+                    const nextRange = document.createRange();
+                    nextRange.setStart(p, 0);
+                    nextRange.collapse(true);
+                    sel.removeAllRanges();
+                    sel.addRange(nextRange);
+                    savedRangeRef.current = nextRange.cloneRange();
+                    emitChange();
+                    return;
+                  }
+
+                  const range = sel.getRangeAt(0);
+                  const tailRange = document.createRange();
+                  if (textSpan.contains(range.endContainer)) {
+                    tailRange.setStart(range.endContainer, range.endOffset);
+                    tailRange.setEnd(textSpan, textSpan.childNodes.length);
+                  } else {
+                    tailRange.setStart(textSpan, textSpan.childNodes.length);
+                    tailRange.setEnd(textSpan, textSpan.childNodes.length);
+                  }
+                  const tailFragment = tailRange.extractContents();
+                  if (!textSpan.textContent?.trim() && !textSpan.querySelector('br')) {
+                    textSpan.innerHTML = '<br>';
+                  }
+
+                  const newItem = document.createElement('div');
+                  newItem.className = 'note-check-item';
+                  newItem.setAttribute('data-checked', 'false');
+                  const newBox = document.createElement('span');
+                  newBox.className = 'note-check-box';
+                  newBox.setAttribute('role', 'checkbox');
+                  newBox.setAttribute('aria-checked', 'false');
+                  newBox.setAttribute('tabindex', '0');
+                  const newTextSpan = document.createElement('span');
+                  newTextSpan.className = 'note-check-text';
+                  newTextSpan.appendChild(tailFragment);
+                  if (!newTextSpan.textContent?.trim() && !newTextSpan.querySelector('br')) {
+                    newTextSpan.innerHTML = '<br>';
+                  }
+                  newItem.appendChild(newBox);
+                  newItem.appendChild(newTextSpan);
+
+                  activeCheckItem.parentNode?.insertBefore(newItem, activeCheckItem.nextSibling);
+
+                  const nextRange = document.createRange();
+                  nextRange.setStart(newTextSpan, 0);
+                  nextRange.collapse(true);
+                  sel.removeAllRanges();
+                  sel.addRange(nextRange);
+                  savedRangeRef.current = nextRange.cloneRange();
+                  emitChange();
+                  return;
+                }
+
+                if (
+                  e.key === 'Backspace' &&
+                  textSpan &&
+                  !(textSpan.textContent || '').replace(/\u200B/g, '').trim()
+                ) {
+                  e.preventDefault();
+                  const p = document.createElement('p');
+                  p.innerHTML = '<br>';
+                  activeCheckItem.replaceWith(p);
+                  if (sel) {
+                    const nextRange = document.createRange();
+                    nextRange.setStart(p, 0);
+                    nextRange.collapse(true);
+                    sel.removeAllRanges();
+                    sel.addRange(nextRange);
+                    savedRangeRef.current = nextRange.cloneRange();
+                  }
+                  emitChange();
+                  return;
+                }
               }
 
               const activeCell = anchorEl?.closest('td, th') as HTMLTableCellElement | null;
@@ -4155,25 +4440,106 @@ export function RichTextEditor({
           </div>
         )}
 
-        {isListening && (
-          <div className="mb-2 flex items-center justify-between gap-2 rounded-xl bg-[var(--accent-soft)] px-3 py-1.5 text-xs">
-            <span className="min-w-0 truncate font-medium text-[var(--text-primary)]">
-              {interimTranscript
-                ? interimTranscript
-                : `Listening (${speechLang === 'bn-BD' ? 'বাংলা' : 'English'})… Speak now`}
+        {activeLinkInfo && (
+          <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] px-2.5 py-1.5 shadow-sm">
+            <span className="min-w-0 flex-1 truncate pl-1 text-xs font-medium text-[var(--accent-primary)]">
+              {activeLinkInfo.href.replace(/^https?:\/\//i, '')}
             </span>
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-0.5 shrink-0">
               <button
                 type="button"
-                onClick={() => handleSwitchVoiceLanguage(speechLang === 'bn-BD' ? 'en-US' : 'bn-BD')}
-                className="rounded-lg bg-[var(--bg-card)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-primary)] cursor-pointer"
+                onClick={handleOpenActiveLink}
+                aria-label="Open link"
+                title="Open"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
               >
-                {speechLang === 'bn-BD' ? 'বাংলা' : 'EN'}
+                <ExternalLink className="h-3.5 w-3.5" strokeWidth={2} />
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  void handleCopyActiveLink();
+                }}
+                aria-label="Copy link"
+                title="Copy"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+              >
+                <Copy className="h-3.5 w-3.5" strokeWidth={2} />
+              </button>
+              <button
+                type="button"
+                onClick={handleEditActiveLink}
+                aria-label="Edit link"
+                title="Edit"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+              >
+                <Pencil className="h-3.5 w-3.5" strokeWidth={2} />
+              </button>
+              <button
+                type="button"
+                onClick={handleRemoveActiveLink}
+                aria-label="Remove link"
+                title="Remove"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#E45B5B] hover:bg-[#E45B5B]/10 cursor-pointer"
+              >
+                <Unlink className="h-3.5 w-3.5" strokeWidth={2} />
+              </button>
+              <button
+                type="button"
+                onClick={closeActiveLinkBar}
+                aria-label="Close link bar"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" strokeWidth={2} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isListening && (
+          <div className="mb-2 flex items-center justify-between gap-2.5 rounded-2xl bg-[var(--accent-soft)] border border-[var(--accent-primary)]/25 px-3 py-2 text-xs">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <span className="flex h-5 items-center gap-[3px] shrink-0" aria-hidden="true">
+                <span className="voice-wave-bar h-3.5 w-[3px] rounded-full bg-[var(--accent-primary)]" />
+                <span className="voice-wave-bar h-4 w-[3px] rounded-full bg-[var(--accent-primary)]" />
+                <span className="voice-wave-bar h-3 w-[3px] rounded-full bg-[var(--accent-primary)]" />
+              </span>
+              <span className="min-w-0 truncate font-medium text-[var(--text-primary)]">
+                {interimTranscript
+                  ? interimTranscript
+                  : `Listening (${speechLang === 'bn-BD' ? 'বাংলা' : 'English'})…`}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center rounded-full bg-[var(--bg-card)] border border-[var(--divider)] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchVoiceLanguage('bn-BD')}
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                    speechLang === 'bn-BD'
+                      ? 'bg-[var(--accent-primary)] text-white dark:text-[#171717]'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  বাংলা
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchVoiceLanguage('en-US')}
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer ${
+                    speechLang === 'en-US'
+                      ? 'bg-[var(--accent-primary)] text-white dark:text-[#171717]'
+                      : 'text-[var(--text-secondary)]'
+                  }`}
+                >
+                  EN
+                </button>
+              </div>
+              <button
+                type="button"
                 onClick={() => handleToggleVoice()}
-                className="font-semibold text-[#E45B5B] px-1 cursor-pointer"
+                className="rounded-full bg-[#E45B5B]/15 px-2.5 py-1 text-[11px] font-semibold text-[#E45B5B] hover:bg-[#E45B5B]/25 transition-colors cursor-pointer"
               >
                 Stop
               </button>
@@ -4259,7 +4625,7 @@ export function RichTextEditor({
         <div className="flex items-center justify-between gap-1">
           {(() => {
             const isFreeTool = (id: TextToolId) =>
-              isToolEnabled(id) && !isToolPremium(id);
+              isToolEnabled(id) && selectedTextTools.includes(id);
 
             const group1Visible =
               isFreeTool('bold') ||
@@ -4844,88 +5210,6 @@ export function RichTextEditor({
                 </div>
 
                 <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
-                  {/* + Premium Text Tools Menu (only rendered when at least 1 enabled tool is Premium) */}
-                  {premiumMenuTools.length > 0 && (
-                    <div className="relative" ref={insertMenuRef}>
-                      <button
-                        type="button"
-                        onMouseDown={(e) => {
-                          e.preventDefault();
-                          saveSelection();
-                        }}
-                        onTouchStart={() => saveSelection()}
-                        onClick={() => setInsertMenuOpen((v) => !v)}
-                        aria-label="Premium text tools"
-                        title="Premium text tools"
-                        className={toolbarBtnClass(insertMenuOpen)}
-                      >
-                        <Plus className="h-4 w-4" strokeWidth={2.2} />
-                      </button>
-
-                      {insertMenuOpen && (
-                        <div className="absolute right-0 bottom-full mb-2 w-60 max-h-72 overflow-y-auto rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] py-1.5 z-40 shadow-lg">
-                          {premiumMenuTools.map((meta) => {
-                            const useClickTrigger =
-                              meta.id === 'simple_table' ||
-                              meta.id === 'insert_link' ||
-                              meta.id === 'quick_sketch' ||
-                              meta.id === 'add_image' ||
-                              meta.id === 'take_photo' ||
-                              meta.id === 'ocr_scan' ||
-                              meta.id === 'ai_enhance' ||
-                              meta.id === 'voice_typing';
-
-                            return (
-                              <div
-                                key={meta.id}
-                                className="flex items-center justify-between gap-1 px-1"
-                              >
-                                <button
-                                  type="button"
-                                  onMouseDown={(e) => {
-                                    if (!useClickTrigger) {
-                                      e.preventDefault();
-                                      triggerMenuTool(meta);
-                                    }
-                                  }}
-                                  onClick={() => {
-                                    if (useClickTrigger) {
-                                      triggerMenuTool(meta);
-                                    }
-                                  }}
-                                  className="flex flex-1 min-h-[42px] items-center justify-between gap-2.5 rounded-xl px-2.5 text-sm text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-                                >
-                                  <span className="flex items-center gap-2.5 min-w-0">
-                                    {renderToolIcon(meta.id, true)}
-                                    <span className="truncate">{meta.label}</span>
-                                  </span>
-                                  {!isPremium && (
-                                    <Lock className="h-3.5 w-3.5 text-[var(--accent-primary)] shrink-0" />
-                                  )}
-                                </button>
-
-                                {meta.id === 'voice_typing' && isPremium && (
-                                  <button
-                                    type="button"
-                                    onMouseDown={(e) => e.preventDefault()}
-                                    onClick={() =>
-                                      handleSwitchVoiceLanguage(
-                                        speechLang === 'bn-BD' ? 'en-US' : 'bn-BD'
-                                      )
-                                    }
-                                    className="mr-1.5 px-2 py-1 rounded-lg bg-[var(--bg-subtle)] text-[11px] font-semibold text-[var(--accent-primary)] shrink-0 cursor-pointer"
-                                  >
-                                    {speechLang === 'bn-BD' ? 'বাংলা' : 'EN'}
-                                  </button>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
                   <button
                     type="button"
                     onMouseDown={(e) => {
@@ -5040,20 +5324,25 @@ export function RichTextEditor({
         </div>
       )}
 
-      {/* Insert Link Modal */}
+      {/* Insert / Edit Link Modal */}
       {linkModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 px-4"
           role="dialog"
           aria-modal="true"
-          onClick={() => setLinkModalOpen(false)}
+          onClick={() => {
+            setLinkModalOpen(false);
+            setEditingLink(false);
+          }}
         >
           <form
             onSubmit={handleConfirmLink}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-sm rounded-3xl bg-[var(--bg-card)] border border-[var(--divider)] p-6 space-y-3"
           >
-            <h3 className="text-lg font-bold text-[var(--text-primary)]">Insert Link</h3>
+            <h3 className="text-lg font-bold text-[var(--text-primary)]">
+              {editingLink ? 'Edit Link' : 'Insert Link'}
+            </h3>
             <input
               type="text"
               autoFocus
@@ -5074,7 +5363,10 @@ export function RichTextEditor({
             <div className="pt-2 flex gap-2.5">
               <button
                 type="button"
-                onClick={() => setLinkModalOpen(false)}
+                onClick={() => {
+                  setLinkModalOpen(false);
+                  setEditingLink(false);
+                }}
                 className="flex-1 min-h-[44px] rounded-full bg-[var(--bg-subtle)] text-sm font-semibold text-[var(--text-primary)] cursor-pointer"
               >
                 Cancel
@@ -5084,7 +5376,7 @@ export function RichTextEditor({
                 disabled={!linkUrl.trim()}
                 className="flex-1 min-h-[44px] rounded-full bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] disabled:opacity-40 cursor-pointer"
               >
-                Insert
+                {editingLink ? 'Save' : 'Insert'}
               </button>
             </div>
           </form>

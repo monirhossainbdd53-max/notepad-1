@@ -4,6 +4,20 @@
 @layer base {
   :root {
     color-scheme: light;
+    --bg-canvas: #F8F9FA;
+    --bg-card: #FFFFFF;
+    --bg-subtle: #F0F2F5;
+    --text-primary: #1A1D21;
+    --text-secondary: #5F6773;
+    --accent-primary: #2563EB;
+    --accent-soft: #EBF2FE;
+    --divider: #E6E9EE;
+    --card-border: #DCE1E8;
+    --danger: #E45B5B;
+  }
+
+  .sage {
+    color-scheme: light;
     --bg-canvas: #F3F7F2;
     --bg-card: #FFFFFF;
     --bg-subtle: #E8F0E7;
@@ -18,16 +32,16 @@
 
   .dark {
     color-scheme: dark;
-    --bg-canvas: #151719;
-    --bg-card: #222629;
-    --bg-subtle: #2B3034;
-    --text-primary: #F5F5F2;
-    --text-secondary: #9DA5A5;
-    --accent-primary: #D9B65B;
-    --accent-soft: rgba(217, 182, 91, 0.16);
-    --divider: #313436;
-    --card-border: #454039;
-    --danger: #E45B5B;
+    --bg-canvas: #1B1E21;
+    --bg-card: #24282C;
+    --bg-subtle: #2D3237;
+    --text-primary: #E4E6E8;
+    --text-secondary: #A1A8AF;
+    --accent-primary: #CBB06E;
+    --accent-soft: rgba(203, 176, 110, 0.14);
+    --divider: #30353B;
+    --card-border: #363C43;
+    --danger: #E07070;
   }
 
   :root {
@@ -67,8 +81,8 @@
   }
 
   .dark ::selection {
-    background-color: #2563EB;
-    color: #FFFFFF;
+    background-color: rgba(203, 176, 110, 0.28);
+    color: #F2F3F4;
   }
 }
 
@@ -148,42 +162,42 @@
   color: #C62828;
 }
 .dark .note-content [data-note-color="red"] {
-  color: #F87171;
+  color: #EC8A8A;
 }
 
 .note-content [data-note-color="orange"] {
   color: #C2590A;
 }
 .dark .note-content [data-note-color="orange"] {
-  color: #FB923C;
+  color: #EDAA72;
 }
 
 .note-content [data-note-color="green"] {
   color: #2E7D32;
 }
 .dark .note-content [data-note-color="green"] {
-  color: #4ADE80;
+  color: #7CC992;
 }
 
 .note-content [data-note-color="blue"] {
   color: #1D4ED8;
 }
 .dark .note-content [data-note-color="blue"] {
-  color: #60A5FA;
+  color: #82B2F5;
 }
 
 .note-content [data-note-color="purple"] {
   color: #7E22CE;
 }
 .dark .note-content [data-note-color="purple"] {
-  color: #C084FC;
+  color: #C4A0EB;
 }
 
 .note-content [data-note-color="gray"] {
   color: #6B7280;
 }
 .dark .note-content [data-note-color="gray"] {
-  color: #9CA3AF;
+  color: #A1A8AF;
 }
 
 .note-content .note-code-block {
@@ -317,17 +331,45 @@
 .note-content .note-check-item[data-checked="true"] .note-check-box {
   background-color: var(--accent-primary);
   border-color: var(--accent-primary);
+  transform: scale(0.96);
 }
 
 .note-content .note-check-item[data-checked="true"] .note-check-text {
   text-decoration: line-through;
   color: var(--text-secondary);
+  opacity: 0.65;
 }
 
 .note-content .note-check-text {
   flex: 1;
   min-width: 0;
+  min-height: 1.4em;
   outline: none;
+  transition: opacity 180ms ease, color 180ms ease;
+}
+
+@keyframes voiceWaveBar {
+  0%, 100% {
+    transform: scaleY(0.35);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.voice-wave-bar {
+  transform-origin: center;
+  animation: voiceWaveBar 0.9s ease-in-out infinite;
+}
+
+.voice-wave-bar:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.voice-wave-bar:nth-child(3) {
+  animation-delay: 0.36s;
 }
 
 /* Inline Draggable Image Blocks */

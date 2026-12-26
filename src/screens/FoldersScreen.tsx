@@ -104,7 +104,7 @@ export function FoldersScreen() {
 
         {!isPremium && (
           <p className="mt-1 text-xs text-[var(--text-secondary)] tabular-nums">
-            {customFoldersCount} of {maxFoldersLimit} folders used on Free plan
+            {customFoldersCount} of {maxFoldersLimit} free folders used
           </p>
         )}
       </header>
@@ -217,10 +217,10 @@ export function FoldersScreen() {
                       <button
                         type="button"
                         onClick={() => {
-                          deleteFolder(folder.id);
+                          setDeleteTarget(folder);
                           setHeldFolderId(null);
                         }}
-                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full bg-[#E45B5B] px-3 text-xs font-semibold text-white hover:opacity-90 cursor-pointer"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#E45B5B] px-3.5 text-xs font-semibold text-white hover:opacity-90 cursor-pointer"
                       >
                         <Trash2 className="h-3.5 w-3.5" strokeWidth={2} />
                         <span>Delete</span>
@@ -345,7 +345,7 @@ export function FoldersScreen() {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title={`Delete "${deleteTarget?.name}"?`}
-        description="Notes inside this folder will remain safely accessible on Home."
+        description="Your notes inside won't be deleted. You can still find them on Home."
         confirmLabel="Delete Folder"
         onConfirm={() => {
           if (deleteTarget) deleteFolder(deleteTarget.id);

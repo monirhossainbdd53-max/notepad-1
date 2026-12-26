@@ -52,7 +52,7 @@ export function TrashScreen() {
         </div>
 
         <p className="mt-1 text-xs text-[var(--text-secondary)] pl-12 lg:pl-0 tabular-nums">
-          {trashedNotes.length} {trashedNotes.length === 1 ? 'deleted note' : 'deleted notes'} · Auto-deleted after {TRASH_RETENTION_DAYS} days
+          {trashedNotes.length} {trashedNotes.length === 1 ? 'note' : 'notes'} · Cleared after {TRASH_RETENTION_DAYS} days
         </p>
       </header>
 
@@ -64,7 +64,7 @@ export function TrashScreen() {
             </div>
             <h2 className="mt-4 text-base font-semibold">Trash is empty</h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)] max-w-xs">
-              Deleted notes stay here for {TRASH_RETENTION_DAYS} days before permanent removal.
+              Deleted notes stay here for {TRASH_RETENTION_DAYS} days before being removed forever.
             </p>
           </div>
         ) : (
@@ -86,8 +86,8 @@ export function TrashScreen() {
 
       <ConfirmDialog
         open={Boolean(deleteId)}
-        title="Delete Note?"
-        description="This action cannot be undone."
+        title="Delete Forever?"
+        description="This can't be undone."
         confirmLabel="Delete"
         onConfirm={() => {
           if (deleteId) permanentlyDeleteNote(deleteId);

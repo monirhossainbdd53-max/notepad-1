@@ -26,7 +26,7 @@ export function FavoriteNotesScreen() {
         </div>
 
         <p className="mt-1.5 text-xs text-[var(--text-secondary)] tabular-nums">
-          {favoriteNotes.length} {favoriteNotes.length === 1 ? 'favorite note' : 'favorite notes'}
+          {favoriteNotes.length} {favoriteNotes.length === 1 ? 'note' : 'notes'}
         </p>
       </header>
 
@@ -38,7 +38,7 @@ export function FavoriteNotesScreen() {
             </div>
             <h2 className="mt-4 text-base font-semibold">No favorites yet</h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)] max-w-xs">
-              Tap the star icon on any note to keep it in your favorites.
+              Tap the star on any note to find it here fast.
             </p>
           </div>
         ) : (

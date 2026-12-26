@@ -51,13 +51,16 @@ export function FloatingBottomNav({ activeTabId, onSelect }: FloatingBottomNavPr
                 aria-label={tab.label}
                 aria-current={active ? 'page' : undefined}
                 title={tab.label}
-                className={`relative z-10 flex h-[44px] w-[68px] sm:w-[76px] items-center justify-center rounded-full cursor-pointer select-none transition-colors duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1C1E]/25 dark:focus-visible:ring-white/30 ${
+                className={`relative z-10 flex h-[50px] w-[78px] sm:w-[88px] flex-col items-center justify-center gap-0.5 rounded-full cursor-pointer select-none transition-colors duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1C1C1E]/25 dark:focus-visible:ring-white/30 ${
                   active
                     ? 'text-[#1C1C1E] dark:text-[#F4F4F2]'
-                    : 'text-[#9CA3AF] hover:text-[#6B7280] dark:text-[#7A7A80] dark:hover:text-[#A1A1AA]'
+                    : 'text-[#6B7280] hover:text-[#374151] dark:text-[#9CA3AF] dark:hover:text-[#D4D4D8]'
                 }`}
               >
-                <Icon className="h-[20px] w-[20px] shrink-0" strokeWidth={1.85} />
+                <Icon className="h-[19px] w-[19px] shrink-0" strokeWidth={active ? 2 : 1.8} />
+                <span className={`text-[10.5px] leading-none tracking-[-0.01em] ${active ? 'font-semibold' : 'font-medium'}`}>
+                  {tab.label}
+                </span>
               </button>
             );
           })}

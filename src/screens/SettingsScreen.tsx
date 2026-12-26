@@ -1,20 +1,35 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Archive,
+  Check,
+  CheckCircle2,
   ChevronRight,
   Crown,
   FileDown,
   FileText,
+  Fingerprint,
   HelpCircle,
   Info,
+  KeyRound,
   Loader2,
+  Lock,
+  LogOut,
+  Moon,
   RotateCcw,
   ShieldCheck,
+  SlidersHorizontal,
+  Trash2,
+  User,
 } from 'lucide-react';
 import { InfoSheetDialog } from '../components/ConfirmDialog';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { NavigationShell } from '../components/NavigationShell';
+import { PinDialog } from '../components/PinDialog';
 import { APP_CONFIG } from '../config/appConfig';
 import { useNotes } from '../context/NotesContext';
 import { getInstalledAppVersion } from '../services/appUpdateService';
+import { MAX_SELECTED_TEXT_TOOLS } from '../services/textToolsService';
+import { verifyBiometricIdentity } from '../utils/biometricHelper';
 import { exportNotesAsPdfZip, exportNotesAsTextZip } from '../utils/exportNotesZip';
 
 export function SettingsScreen() {
@@ -25,6 +40,25 @@ export function SettingsScreen() {
     isAdmin,
     folders,
     notes,
+    activeNotes,
+    archivedNotes,
+    trashedNotes,
+    theme,
+    textToolsConfig,
+    selectedTextTools,
+    canUseNoteLock,
+    notePin,
+    setNotePin,
+    noteLockMethod,
+    enableFingerprintLock,
+    disableNoteLock,
+    biometricSupported,
+    biometryLabel,
+    authLoading,
+    authError,
+    signInGoogleAccount,
+    signOutGoogleAccount,
+    requestUpgrade,
     billingBusy,
     restorePurchase,
     navigate,
@@ -35,9 +69,70 @@ export function SettingsScreen() {
   const [restoreTxId, setRestoreTxId] = useState('');
   const [restoreStatusMsg, setRestoreStatusMsg] = useState<string | null>(null);
   const [backingUpFormat, setBackingUpFormat] = useState<'pdf' | 'text' | null>(null);
+  const [pinSheetOpen, setPinSheetOpen] = useState(false);
+  const [pinDialogOpen, setPinDialogOpen] = useState(false);
+  const [biometricBusy, setBiometricBusy] = useState(false);
+  const [imgError, setImgError] = useState(false);
   const [appVersion, setAppVersion] = useState<string>(
     (import.meta.env.VITE_APP_VERSION || '1.0.0').replace(/^v/i, '')
   );
+
+  const isGuest = account.isGuest !== false;
+  const initials = (account.name || '')
+    .split(' ')
+    .filter(Boolean)
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  useEffect(() => {
+    setImgError(false);
+  }, [account.photoUrl]);
+
+  const selectedToolsCount = selectedTextTools.filter(
+    (id) => textToolsConfig.tools[id]?.enabled !== false
+  ).length;
+
+  const themeLabel =
+    theme === 'light'
+      ? 'Light'
+      : theme === 'sage'
+      ? 'Sage Green'
+      : theme === 'dark'
+      ? 'Dark'
+      : 'System';
+
+  const handleNotePinClick = () => {
+    if (!canUseNoteLock) {
+      requestUpgrade(`Secure Note Lock is a ${APP_CONFIG.premiumName} feature.`);
+      return;
+    }
+    setPinSheetOpen(true);
+  };
+
+  const handleSelectFingerprintOption = async () => {
+    if (noteLockMethod === 'fingerprint' || biometricBusy) return;
+    if (!biometricSupported) {
+      showToast(`${biometryLabel} is not available on this device`, 'danger');
+      return;
+    }
+    setBiometricBusy(true);
+    try {
+      const res = await verifyBiometricIdentity({
+        title: `Enable ${biometryLabel} Unlock`,
+        subtitle: 'Confirm your identity',
+        reason: `Verify ${biometryLabel.toLowerCase()} to use it as your note lock`,
+      });
+      if (res.verified) {
+        enableFingerprintLock();
+      } else if (!res.cancelled && res.errorMessage) {
+        showToast(res.errorMessage, 'danger');
+      }
+    } finally {
+      setBiometricBusy(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -87,10 +182,210 @@ export function SettingsScreen() {
       </header>
 
       <section className="px-5 sm:px-8 pt-2 space-y-6">
-        {/* Data & Backup */}
+        {/* Profile & Account */}
+        <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] p-4 sm:p-5 space-y-4">
+          <div className="flex items-center gap-3.5 sm:gap-4">
+            {!isGuest && account.photoUrl && !imgError ? (
+              <img
+                src={account.photoUrl}
+                alt={account.name}
+                referrerPolicy="no-referrer"
+                onError={() => setImgError(true)}
+                className="h-14 w-14 sm:h-16 sm:w-16 shrink-0 rounded-full object-cover border border-[var(--divider)]"
+              />
+            ) : (
+              <div className="flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-lg font-bold text-[var(--accent-primary)]">
+                {isGuest ? <User className="h-6 w-6" /> : initials || <User className="h-6 w-6" />}
+              </div>
+            )}
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <p className="text-base font-semibold text-[var(--text-primary)] truncate">
+                  {isGuest ? 'Guest Account' : account.name}
+                </p>
+                {!isGuest && account.emailVerified && (
+                  <span
+                    title="Verified Email"
+                    className="inline-flex items-center gap-1 rounded-full bg-[#34A853]/12 px-2 py-0.5 text-[11px] font-medium text-[#2E7D32] dark:text-[#81C995] shrink-0"
+                  >
+                    <CheckCircle2 className="h-3 w-3" strokeWidth={2.25} />
+                    Verified
+                  </span>
+                )}
+              </div>
+              <p className="text-xs sm:text-sm text-[var(--text-secondary)] truncate">
+                {isGuest ? 'Saved on this device' : account.email}
+              </p>
+              <p className="mt-1 text-xs text-[var(--text-secondary)] tabular-nums">
+                {isPremium ? 'Premium' : 'Free'} · {activeNotes.length} notes · {folders.length}{' '}
+                folders
+              </p>
+            </div>
+          </div>
+
+          {isGuest ? (
+            <div className="pt-1 space-y-2.5 border-t border-[var(--divider)]">
+              <div className="pt-2">
+                <GoogleSignInButton onClick={signInGoogleAccount} loading={authLoading} />
+              </div>
+              {authError && (
+                <p className="rounded-xl bg-[#E45B5B]/10 border border-[#E45B5B]/25 px-3 py-2 text-xs text-[#C62828] dark:text-[#FCA5A5] select-text">
+                  {authError}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="pt-3 border-t border-[var(--divider)]">
+              <button
+                type="button"
+                onClick={signOutGoogleAccount}
+                className="flex w-full min-h-[42px] items-center justify-center gap-2 rounded-xl border border-[var(--divider)] text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]/50 transition-colors cursor-pointer"
+              >
+                <LogOut className="h-4 w-4" strokeWidth={1.85} />
+                Sign Out
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Archived & Trash */}
         <div>
           <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
-            Data &amp; Backup
+            More Notes
+          </h2>
+          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => navigate('archive')}
+              className="flex w-full min-h-[64px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3.5 min-w-0 flex-1">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
+                  <Archive className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                    Archived
+                  </span>
+                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                    Saved away from Home
+                  </span>
+                </span>
+              </span>
+              <span className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-[var(--text-secondary)] tabular-nums">
+                <span>{archivedNotes.length}</span>
+                <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('trash')}
+              className="flex w-full min-h-[64px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3.5 min-w-0 flex-1">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E45B5B]/12 text-[#E45B5B]">
+                  <Trash2 className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14.5px] font-semibold text-[#E45B5B] leading-snug truncate">
+                    Trash
+                  </span>
+                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                    Kept for 60 days
+                  </span>
+                </span>
+              </span>
+              <span className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-[var(--text-secondary)] tabular-nums">
+                <span>{trashedNotes.length}</span>
+                <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Theme & Lock */}
+        <div>
+          <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
+            Theme &amp; Lock
+          </h2>
+          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => navigate('appearance')}
+              className="flex w-full min-h-[64px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3.5 min-w-0 flex-1">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                  <Moon className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                    Theme
+                  </span>
+                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                    {themeLabel}
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleNotePinClick}
+              className="flex w-full min-h-[64px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3.5 min-w-0 flex-1">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                  <Lock className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                    Note Lock
+                  </span>
+                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                    {!canUseNoteLock
+                      ? 'Premium'
+                      : noteLockMethod === 'fingerprint'
+                      ? biometryLabel
+                      : noteLockMethod === 'pin' && notePin
+                      ? '4-Digit PIN'
+                      : 'Off'}
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('text-tools')}
+              className="flex w-full min-h-[64px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3.5 min-w-0 flex-1">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                  <SlidersHorizontal className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                    Text Tools
+                  </span>
+                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5 tabular-nums">
+                    {selectedToolsCount} / {MAX_SELECTED_TEXT_TOOLS} tools
+                  </span>
+                </span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
+            </button>
+          </div>
+        </div>
+
+        {/* Backup */}
+        <div>
+          <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
+            Backup
           </h2>
           <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
             <button
@@ -114,7 +409,7 @@ export function SettingsScreen() {
                     Back Up Now PDF
                   </span>
                   <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    {backingUpFormat === 'pdf' ? 'Creating PDF ZIP backup...' : 'Download all notes as PDF ZIP'}
+                    {backingUpFormat === 'pdf' ? 'Creating PDF backup...' : 'Save all notes as PDF'}
                   </span>
                 </span>
               </span>
@@ -145,7 +440,7 @@ export function SettingsScreen() {
                     Back Up Now TEXT
                   </span>
                   <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    {backingUpFormat === 'text' ? 'Creating TEXT ZIP backup...' : 'Download all notes as TEXT ZIP'}
+                    {backingUpFormat === 'text' ? 'Creating text backup...' : 'Save all notes as text'}
                   </span>
                 </span>
               </span>
@@ -178,7 +473,7 @@ export function SettingsScreen() {
                       Subscription
                     </span>
                     <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                      Manage plan &amp; pro features
+                      See plans &amp; extra features
                     </span>
                   </span>
                 </span>
@@ -202,7 +497,7 @@ export function SettingsScreen() {
                       Restore Purchase
                     </span>
                     <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                      Verify existing transaction
+                      Get back a plan you paid for
                     </span>
                   </span>
                 </span>
@@ -232,7 +527,7 @@ export function SettingsScreen() {
                     Help &amp; Support
                   </span>
                   <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    FAQ, privacy &amp; terms
+                    Help, privacy &amp; rules
                   </span>
                 </span>
               </span>
@@ -253,7 +548,7 @@ export function SettingsScreen() {
                     About App
                   </span>
                   <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    Updates &amp; app details
+                    Version &amp; updates
                   </span>
                 </span>
               </span>
@@ -308,8 +603,8 @@ export function SettingsScreen() {
         <div className="space-y-4">
           <p className="text-sm text-[var(--text-secondary)]">
             {account.email
-              ? `Verify purchases linked to ${account.email} or enter a verified SSLCommerz / Binance Pay transaction ID.`
-              : 'Enter your payment Transaction ID or sign in with Google to restore an active subscription.'}
+              ? `Check plans linked to ${account.email}, or paste your payment ID below.`
+              : 'Paste your payment ID below, or sign in with Google to bring back your plan.'}
           </p>
 
           <input
@@ -339,11 +634,111 @@ export function SettingsScreen() {
             className="flex w-full min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] disabled:opacity-60 cursor-pointer"
           >
             {billingBusy && <Loader2 className="h-4 w-4 animate-spin" />}
-            Verify & Restore Purchase
+            Restore Plan
           </button>
         </div>
       </InfoSheetDialog>
 
+      <InfoSheetDialog
+        open={pinSheetOpen}
+        title="Note Lock"
+        onClose={() => setPinSheetOpen(false)}
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-[var(--text-secondary)]">
+            Choose either {biometryLabel} Unlock or a 4-Digit PIN for your locked notes. You can switch anytime.
+          </p>
+
+          <button
+            type="button"
+            disabled={!biometricSupported || biometricBusy}
+            onClick={() => {
+              void handleSelectFingerprintOption();
+            }}
+            className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left transition-colors cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${
+              noteLockMethod === 'fingerprint'
+                ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]/50'
+                : 'border-[var(--divider)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)]/60'
+            }`}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                <Fingerprint className="h-5 w-5" strokeWidth={1.9} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-[var(--text-primary)]">
+                  {biometryLabel} Unlock
+                </span>
+                <span className="block text-xs text-[var(--text-secondary)] truncate">
+                  {biometricSupported
+                    ? 'Unlock notes using your phone sensor'
+                    : 'Available on mobile devices with fingerprint'}
+                </span>
+              </span>
+            </span>
+            {noteLockMethod === 'fingerprint' && (
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-primary)] text-white dark:text-[#171717]">
+                <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            disabled={biometricBusy}
+            onClick={() => {
+              setPinSheetOpen(false);
+              setPinDialogOpen(true);
+            }}
+            className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left transition-colors cursor-pointer disabled:opacity-60 ${
+              noteLockMethod === 'pin' && notePin
+                ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]/50'
+                : 'border-[var(--divider)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)]/60'
+            }`}
+          >
+            <span className="flex items-center gap-3 min-w-0">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                <KeyRound className="h-5 w-5" strokeWidth={1.9} />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-[var(--text-primary)]">
+                  4-Digit PIN
+                </span>
+                <span className="block text-xs text-[var(--text-secondary)] truncate">
+                  {noteLockMethod === 'pin' && notePin
+                    ? 'Active · Tap to change PIN'
+                    : 'Unlock notes with a 4-digit passcode'}
+                </span>
+              </span>
+            </span>
+            {noteLockMethod === 'pin' && notePin && (
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-primary)] text-white dark:text-[#171717]">
+                <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+              </span>
+            )}
+          </button>
+
+          {noteLockMethod && (
+            <button
+              type="button"
+              onClick={() => {
+                disableNoteLock();
+                setPinSheetOpen(false);
+              }}
+              className="w-full min-h-[44px] rounded-xl bg-[#E45B5B]/10 text-sm font-semibold text-[#E45B5B] cursor-pointer"
+            >
+              Turn Off Lock &amp; Unlock All Notes
+            </button>
+          )}
+        </div>
+      </InfoSheetDialog>
+
+      <PinDialog
+        open={pinDialogOpen}
+        mode="create"
+        onSuccess={(newPin) => setNotePin(newPin)}
+        onClose={() => setPinDialogOpen(false)}
+      />
     </NavigationShell>
   );
 }

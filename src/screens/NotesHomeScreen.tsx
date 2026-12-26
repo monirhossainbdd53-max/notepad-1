@@ -1,17 +1,12 @@
 import React, { useMemo, useRef, useState, useEffect } from 'react';
 import {
-  Archive,
-  Check,
+  ChevronLeft,
   ChevronRight,
   FileText,
-  Fingerprint,
+  Folder as FolderIcon,
+  FolderInput,
   FolderPlus,
-  KeyRound,
-  Lock,
   Megaphone,
-  Menu,
-  Moon,
-  Pin,
   Plus,
   Search,
   SquarePen,
@@ -19,54 +14,46 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { FolderNameDialog, InfoSheetDialog } from '../components/ConfirmDialog';
+import { ConfirmDialog, FolderNameDialog, FolderPickerDialog } from '../components/ConfirmDialog';
 import { NavigationShell } from '../components/NavigationShell';
 import { NoteCard } from '../components/NoteCard';
-import { PinDialog } from '../components/PinDialog';
 import { APP_CONFIG } from '../config/appConfig';
 import { useBackHandler, useNotes } from '../context/NotesContext';
 import { CV_GENERATION_FOLDER_ID } from '../data/initialData';
-import { verifyBiometricIdentity } from '../utils/biometricHelper';
+import { stripHtmlToText } from '../utils/noteHelpers';
 
 const DISMISSED_BANNER_KEY = 'notes_dismissed_announcement_at';
 
 export function NotesHomeScreen() {
   const {
     activeNotes,
-    pinnedNotes,
-    archivedNotes,
-    trashedNotes,
     folders,
     navigate,
     getFolderById,
+    getFolderNoteCount,
+    recentSearches,
+    addRecentSearch,
+    clearRecentSearches,
     createNote,
     createFolder,
     deleteFolder,
+    moveNoteToFolder,
     canCreateFolder,
     requestUpgrade,
     canViewSubscriptionPage,
     appControlsConfig,
     account,
-    theme,
-    canUseNoteLock,
-    notePin,
-    setNotePin,
-    noteLockMethod,
-    enableFingerprintLock,
-    disableNoteLock,
-    biometricSupported,
-    biometryLabel,
-    showToast,
   } = useNotes();
   const [selectedFilter, setSelectedFilter] = useState<string>('all');
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [pinDialogOpen, setPinDialogOpen] = useState(false);
-  const [pinSheetOpen, setPinSheetOpen] = useState(false);
-  const [biometricBusy, setBiometricBusy] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [movePickerOpen, setMovePickerOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [folderActionTargetId, setFolderActionTargetId] = useState<string | null>(null);
+  const [deleteFolderTarget, setDeleteFolderTarget] = useState<{ id: string; name: string } | null>(null);
   const [dismissedAt, setDismissedAt] = useState<string>(() => {
     try {
       return localStorage.getItem(DISMISSED_BANNER_KEY) || '';
@@ -74,6 +61,7 @@ export function NotesHomeScreen() {
       return '';
     }
   });
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const folderActionBarRef = useRef<HTMLDivElement>(null);
   const folderLongPressTimerRef = useRef<number | null>(null);
   const folderLongPressTriggeredRef = useRef(false);
@@ -91,40 +79,6 @@ export function NotesHomeScreen() {
     setAvatarError(false);
   }, [account.photoUrl]);
 
-  const themeLabel =
-    theme === 'light' ? 'Light' : theme === 'dark' ? 'Dark' : 'System';
-
-  const handleNotePinClick = () => {
-    if (!canUseNoteLock) {
-      requestUpgrade(`Secure Note Lock is a ${APP_CONFIG.premiumName} feature.`);
-      return;
-    }
-    setPinSheetOpen(true);
-  };
-
-  const handleSelectFingerprintOption = async () => {
-    if (noteLockMethod === 'fingerprint' || biometricBusy) return;
-    if (!biometricSupported) {
-      showToast(`${biometryLabel} is not available on this device`, 'danger');
-      return;
-    }
-    setBiometricBusy(true);
-    try {
-      const res = await verifyBiometricIdentity({
-        title: `Enable ${biometryLabel} Unlock`,
-        subtitle: 'Confirm your identity',
-        reason: `Verify ${biometryLabel.toLowerCase()} to use it as your note lock`,
-      });
-      if (res.verified) {
-        enableFingerprintLock();
-      } else if (!res.cancelled && res.errorMessage) {
-        showToast(res.errorMessage, 'danger');
-      }
-    } finally {
-      setBiometricBusy(false);
-    }
-  };
-
   const announcement = appControlsConfig.announcement;
   const hasBannerText = Boolean(announcement.title || announcement.message);
   const showAnnouncement =
@@ -141,19 +95,6 @@ export function NotesHomeScreen() {
       // Ignore storage errors
     }
   };
-
-  useBackHandler(drawerOpen, () => setDrawerOpen(false));
-
-  useEffect(() => {
-    if (!drawerOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setDrawerOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [drawerOpen]);
 
   const filterTabs = useMemo(() => {
     const preferredOrder = ['Personal', 'Work', 'Ideas'];
@@ -251,76 +192,194 @@ export function NotesHomeScreen() {
     setNewFolderOpen(true);
   };
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const matchingFolders = useMemo(() => {
+    if (!normalizedQuery) return [];
+    return folders.filter((f) => f.name.toLowerCase().includes(normalizedQuery));
+  }, [folders, normalizedQuery]);
+
+  const matchingNotes = useMemo(() => {
+    if (!normalizedQuery) return [];
+    return activeNotes.filter((n) => {
+      const titleMatch = n.title.toLowerCase().includes(normalizedQuery);
+      if (n.isLocked) return titleMatch;
+      const bodyMatch = stripHtmlToText(n.content).toLowerCase().includes(normalizedQuery);
+      return titleMatch || bodyMatch;
+    });
+  }, [activeNotes, normalizedQuery]);
+
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setSearchQuery('');
+  };
+
+  const openSearch = () => {
+    setCreateMenuOpen(false);
+    setFolderActionTargetId(null);
+    setSelectedIds([]);
+    setSearchOpen(true);
+    window.requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+    });
+  };
+
+  const handleOpenSearchNote = (noteId: string) => {
+    if (searchQuery.trim()) addRecentSearch(searchQuery.trim());
+    navigate('note-details', { noteId });
+  };
+
+  const handleOpenSearchFolder = (folderId: string) => {
+    if (searchQuery.trim()) addRecentSearch(searchQuery.trim());
+    navigate('folder-details', { folderId });
+  };
+
+  const selectionMode = selectedIds.length > 0;
+  useBackHandler(selectionMode, () => setSelectedIds([]));
+  useBackHandler(searchOpen, closeSearch);
+
+  const toggleSelectNote = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleMoveSelected = (targetFolderId: string) => {
+    selectedIds.forEach((id) => {
+      moveNoteToFolder(id, targetFolderId);
+    });
+    setSelectedIds([]);
+  };
+
   return (
     <NavigationShell
-      showMobileTabs
-      showFab
+      showMobileTabs={!selectionMode && !searchOpen}
+      showFab={!selectionMode && !searchOpen}
       fabFolderId={selectedFilter !== 'all' ? selectedFilter : undefined}
       fabOpen={createMenuOpen}
       onFabClick={() => setCreateMenuOpen((v) => !v)}
     >
-      <header className="sticky top-0 z-20 ios-glass-header px-5 sm:px-8 pt-5 pb-3">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2 min-w-0">
+      <header
+        className={`sticky top-0 z-20 ios-glass-header px-4 sm:px-8 pt-4 sm:pt-5 pb-3 ${
+          searchOpen ? 'border-b border-[var(--divider)]' : ''
+        }`}
+      >
+        {searchOpen ? (
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => setDrawerOpen(true)}
-              aria-label="Open menu drawer"
-              aria-expanded={drawerOpen}
-              className="lg:hidden -ml-2 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer shrink-0"
+              onClick={closeSearch}
+              aria-label="Close search"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] shrink-0 cursor-pointer"
             >
-              <Menu className="h-5 w-5" strokeWidth={1.95} />
+              <ChevronLeft className="h-5 w-5" strokeWidth={2} />
             </button>
 
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] truncate">
-              Notes
-            </h1>
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => navigate('search')}
-              aria-label="Search notes"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
-            >
-              <Search className="h-5 w-5" strokeWidth={1.85} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate('account')}
-              aria-label={isGuest ? 'Profile and account' : `${account.name} account`}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
-            >
-              {!isGuest && account.photoUrl && !avatarError ? (
-                <img
-                  src={account.photoUrl}
-                  alt={account.name}
-                  referrerPolicy="no-referrer"
-                  onError={() => setAvatarError(true)}
-                  className="h-8 w-8 rounded-full object-cover border border-[var(--card-border)]"
-                />
-              ) : (
-                <span
-                  className={`flex h-8 w-8 items-center justify-center rounded-full border border-[var(--card-border)] ${
-                    !isGuest && initials
-                      ? 'bg-[var(--accent-soft)] text-xs font-bold text-[var(--accent-primary)]'
-                      : 'bg-[var(--bg-card)] text-[var(--text-primary)]'
-                  }`}
+            <div className="relative flex-1 flex items-center min-w-0">
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && searchQuery.trim()) {
+                    addRecentSearch(searchQuery.trim());
+                  } else if (e.key === 'Escape') {
+                    closeSearch();
+                  }
+                }}
+                placeholder="Search notes or folders..."
+                aria-label="Search notes or folders"
+                autoFocus
+                className="w-full min-h-[44px] rounded-full bg-[var(--bg-card)] border border-[var(--divider)] pl-4 pr-10 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)]"
+              />
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label="Clear search"
+                  className="absolute right-1.5 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
-                  {!isGuest && initials ? (
-                    initials
-                  ) : (
-                    <User className="h-[18px] w-[18px]" strokeWidth={1.85} />
-                  )}
-                </span>
+                  <X className="h-4 w-4" strokeWidth={2} />
+                </button>
+              ) : (
+                <Search
+                  className="pointer-events-none absolute right-3.5 h-4 w-4 text-[var(--text-secondary)]"
+                  strokeWidth={1.9}
+                />
               )}
-            </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-2 sm:gap-3">
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => navigate('about')}
+                  aria-label="About App"
+                  className="lg:hidden shrink-0 rounded-lg focus:outline-none cursor-pointer"
+                >
+                  <img
+                    src="/assets/app-logo.png"
+                    alt={APP_CONFIG.appName}
+                    referrerPolicy="no-referrer"
+                    className="h-8 w-8 object-contain drop-shadow-[0_2px_6px_rgba(15,23,42,0.18)] dark:drop-shadow-[0_2px_8px_rgba(0,0,0,0.55)]"
+                  />
+                </button>
 
-        <div ref={folderActionBarRef}>
+                <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap drop-shadow-[0_1px_4px_rgba(15,23,42,0.14)] dark:drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]">
+                  Notes
+                </h1>
+              </div>
+
+              <button
+                type="button"
+                onClick={openSearch}
+                aria-label="Search notes"
+                className="flex-1 min-w-0 h-9 sm:h-10 rounded-full bg-[var(--bg-card)] border border-[var(--card-border)] px-3.5 flex items-center justify-between gap-2 text-left text-[13px] sm:text-sm text-[var(--text-secondary)] hover:border-[var(--accent-primary)]/60 transition-colors cursor-pointer sm:max-w-md sm:mx-auto"
+              >
+                <span className="truncate sm:hidden">Search</span>
+                <span className="hidden sm:inline truncate">Search notes or folders...</span>
+                <Search className="h-4 w-4 shrink-0" strokeWidth={1.9} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('settings')}
+                aria-label={isGuest ? 'Profile and account' : `${account.name} account`}
+                className="min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer shrink-0"
+              >
+                {!isGuest && account.photoUrl && !avatarError ? (
+                  <img
+                    src={account.photoUrl}
+                    alt={account.name}
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarError(true)}
+                    className="h-8 w-8 rounded-full object-cover border border-[var(--card-border)] shadow-[0_2px_8px_rgba(15,23,42,0.16)] dark:shadow-[0_2px_10px_rgba(0,0,0,0.5)]"
+                  />
+                ) : (
+                  <span
+                    className={`flex h-8 w-8 items-center justify-center rounded-full border border-[var(--card-border)] shadow-[0_2px_8px_rgba(15,23,42,0.16)] dark:shadow-[0_2px_10px_rgba(0,0,0,0.5)] ${
+                      !isGuest && initials
+                        ? 'bg-[var(--accent-soft)] text-xs font-bold text-[var(--accent-primary)]'
+                        : 'bg-[var(--bg-card)] text-[var(--text-primary)]'
+                    }`}
+                  >
+                    {!isGuest && initials ? (
+                      initials
+                    ) : (
+                      <User className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                    )}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            <div ref={folderActionBarRef}>
             <div
               className="mt-3 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
               role="tablist"
@@ -375,7 +434,9 @@ export function NotesHomeScreen() {
                       setFolderActionTargetId(null);
                       setSelectedFilter(tab.id);
                     }}
-                    className={`min-h-[36px] px-4 rounded-full text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer select-none ${
+                    className={`h-[36px] inline-flex items-center justify-center rounded-full text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer select-none ${
+                      isFolder ? 'w-[96px] px-2.5' : 'px-4'
+                    } ${
                       isDeleteTarget
                         ? 'bg-[#E45B5B]/15 text-[#E45B5B] border-2 border-[#E45B5B]'
                         : active
@@ -383,7 +444,9 @@ export function NotesHomeScreen() {
                           : 'bg-[var(--bg-card)] text-[var(--text-secondary)] border border-[var(--divider)] hover:text-[var(--text-primary)]'
                     }`}
                   >
-                    {tab.name}
+                    <span className={isFolder ? 'block w-full truncate text-center' : undefined}>
+                      {tab.name}
+                    </span>
                   </button>
                 );
               })}
@@ -412,19 +475,153 @@ export function NotesHomeScreen() {
                 <button
                   type="button"
                   onClick={() => {
-                    deleteFolder(folderActionTarget.id);
+                    setDeleteFolderTarget({
+                      id: folderActionTarget.id,
+                      name: folderActionTarget.name,
+                    });
                     setFolderActionTargetId(null);
                   }}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#E45B5B] px-3.5 text-xs font-semibold text-white hover:opacity-90 cursor-pointer shrink-0"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#E45B5B] px-3.5 text-xs font-semibold text-white hover:opacity-90 cursor-pointer shrink-0"
                 >
                   <Trash2 className="h-3.5 w-3.5" strokeWidth={2} />
                   <span>Delete</span>
                 </button>
               </div>
             )}
-          </div>
+            </div>
+          </>
+        )}
       </header>
 
+      {searchOpen ? (
+        <section className="px-5 sm:px-8 pt-6 pb-8 space-y-6">
+          {!normalizedQuery ? (
+            <div>
+              {recentSearches.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <h2 className="text-xs font-semibold text-[var(--text-secondary)]">
+                      Recent Searches
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={clearRecentSearches}
+                      className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {recentSearches.map((term) => (
+                      <button
+                        key={term}
+                        type="button"
+                        onClick={() => setSearchQuery(term)}
+                        className="min-h-[36px] rounded-full bg-[var(--bg-card)] border border-[var(--divider)] px-3.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent-primary)] transition-colors cursor-pointer"
+                      >
+                        {term}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {activeNotes.length > 0 ? (
+                <div className={recentSearches.length > 0 ? 'mt-8' : ''}>
+                  <h2 className="text-xs font-semibold text-[var(--text-secondary)] mb-3">
+                    Quick Suggestions
+                  </h2>
+                  <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] divide-y divide-[var(--divider)]">
+                    {activeNotes.slice(0, 4).map((note) => (
+                      <button
+                        key={note.id}
+                        type="button"
+                        onClick={() => navigate('note-details', { noteId: note.id })}
+                        className="flex w-full min-h-[48px] items-center gap-3 px-4 text-left text-sm text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]/60 transition-colors cursor-pointer"
+                      >
+                        <Search className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
+                        <span className="truncate">{note.title || 'Untitled Note'}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                recentSearches.length === 0 && (
+                  <div className="mt-16 flex flex-col items-center text-center px-4">
+                    <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] text-[var(--text-secondary)]">
+                      <Search className="h-6 w-6" strokeWidth={1.6} />
+                    </div>
+                    <h2 className="mt-4 text-base font-semibold">Nothing to search yet</h2>
+                    <p className="mt-1 text-sm text-[var(--text-secondary)] max-w-xs">
+                      Create notes or folders to search across them here.
+                    </p>
+                  </div>
+                )
+              )}
+            </div>
+          ) : matchingFolders.length === 0 && matchingNotes.length === 0 ? (
+            <div className="mt-16 flex flex-col items-center text-center px-4">
+              <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] text-[var(--text-secondary)]">
+                <Search className="h-6 w-6" strokeWidth={1.6} />
+              </div>
+              <h2 className="mt-4 text-base font-semibold">No matching results</h2>
+              <p className="mt-1 text-sm text-[var(--text-secondary)] max-w-xs">
+                Try searching with a different keyword or folder name.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {matchingFolders.length > 0 && (
+                <div>
+                  <h2 className="text-xs font-semibold text-[var(--text-secondary)] mb-2.5">
+                    Folders
+                  </h2>
+                  <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] divide-y divide-[var(--divider)]">
+                    {matchingFolders.map((folder) => (
+                      <button
+                        key={folder.id}
+                        type="button"
+                        onClick={() => handleOpenSearchFolder(folder.id)}
+                        className="flex w-full min-h-[52px] items-center justify-between px-4 text-left hover:bg-[var(--bg-subtle)]/60 transition-colors cursor-pointer"
+                      >
+                        <span className="flex items-center gap-3 text-sm font-medium">
+                          <FolderIcon className="h-4 w-4 text-[var(--accent-primary)]" strokeWidth={1.85} />
+                          {folder.name}
+                        </span>
+                        <span className="flex items-center gap-2 text-xs text-[var(--text-secondary)] tabular-nums">
+                          {getFolderNoteCount(folder.id)}
+                          <ChevronRight className="h-4 w-4" />
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {matchingNotes.length > 0 && (
+                <div>
+                  <h2 className="text-xs font-semibold text-[var(--text-secondary)] mb-2.5 tabular-nums">
+                    Notes ({matchingNotes.length})
+                  </h2>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {matchingNotes.map((note) => (
+                      <NoteCard
+                        key={note.id}
+                        note={note}
+                        folder={getFolderById(note.folderId)}
+                        previewLines={1}
+                        highlightedBorder
+                        onClick={() => handleOpenSearchNote(note.id)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      ) : (
       <section className="px-4 sm:px-8 pt-2 space-y-2.5">
         {showAnnouncement && (
           <div className="rounded-2xl bg-[var(--accent-soft)]/70 border border-[var(--accent-primary)]/30 p-4 flex items-start gap-3">
@@ -480,7 +677,7 @@ export function NotesHomeScreen() {
               No notes here yet
             </h2>
             <p className="mt-1 text-sm text-[var(--text-secondary)] max-w-xs">
-              Tap the button below to capture a new note in this view.
+              Tap the + button to write your first note here.
             </p>
             <button
               type="button"
@@ -500,12 +697,25 @@ export function NotesHomeScreen() {
                 folder={getFolderById(note.folderId)}
                 previewLines={1}
                 highlightedBorder
-                onClick={() => navigate('note-details', { noteId: note.id })}
+                selected={selectedIds.includes(note.id)}
+                selectionMode={selectionMode}
+                onLongPress={() => {
+                  setCreateMenuOpen(false);
+                  setSelectedIds([note.id]);
+                }}
+                onClick={() => {
+                  if (selectionMode) {
+                    toggleSelectNote(note.id);
+                    return;
+                  }
+                  navigate('note-details', { noteId: note.id });
+                }}
               />
             ))}
           </div>
         )}
       </section>
+      )}
 
       {createMenuOpen && (
         <>
@@ -529,7 +739,7 @@ export function NotesHomeScreen() {
               className="flex w-full min-h-[44px] items-center gap-3 rounded-xl px-3.5 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
             >
               <FileText className="h-4 w-4 text-[var(--accent-primary)] shrink-0" strokeWidth={1.9} />
-              <span>Cv Generation</span>
+              <span>Create CV</span>
             </button>
 
             <button
@@ -552,270 +762,11 @@ export function NotesHomeScreen() {
               className="flex w-full min-h-[44px] items-center gap-3 rounded-xl px-3.5 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
             >
               <SquarePen className="h-4 w-4 text-[var(--accent-primary)] shrink-0" strokeWidth={1.9} />
-              <span>Create Notes</span>
+              <span>New Note</span>
             </button>
           </div>
         </>
       )}
-
-      {/* Mobile & Tablet Left Slide-Out Menu Drawer */}
-      <div
-        aria-hidden={!drawerOpen}
-        onClick={() => setDrawerOpen(false)}
-        className={`fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px] transition-opacity duration-200 lg:hidden ${
-          drawerOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-        }`}
-      />
-
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-label="Notes menu drawer"
-        aria-hidden={!drawerOpen}
-        className={`fixed inset-y-0 left-0 z-50 w-[292px] max-w-[84vw] bg-[var(--bg-canvas)] border-r border-[var(--card-border)] flex flex-col pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] lg:hidden ${
-          drawerOpen ? 'translate-x-0' : '-translate-x-full pointer-events-none'
-        }`}
-      >
-        <div className="flex items-center justify-between gap-2 px-4 pb-3 border-b border-[var(--divider)]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <img
-              src="/assets/app-logo.png"
-              alt={APP_CONFIG.appName}
-              referrerPolicy="no-referrer"
-              className="h-8 w-8 object-contain shrink-0"
-            />
-            <span className="text-base font-bold tracking-tight text-[var(--text-primary)] truncate">
-              {APP_CONFIG.appName}
-            </span>
-          </div>
-          <button
-            type="button"
-            tabIndex={drawerOpen ? 0 : -1}
-            onClick={() => setDrawerOpen(false)}
-            aria-label="Close menu drawer"
-            className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-full text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer shrink-0"
-          >
-            <X className="h-5 w-5" strokeWidth={1.9} />
-          </button>
-        </div>
-
-        <nav className="flex-1 overflow-y-auto px-4 py-4 space-y-5" aria-label="Drawer navigation">
-          <div>
-            <p className="px-1 mb-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
-              Library
-            </p>
-            <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
-              <button
-                type="button"
-                tabIndex={drawerOpen ? 0 : -1}
-                onClick={() => {
-                  setDrawerOpen(false);
-                  navigate('archive');
-                }}
-                className="flex w-full min-h-[54px] items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
-                    <Archive className="h-4 w-4" strokeWidth={1.85} />
-                  </span>
-                  <span className="text-[14px] font-semibold text-[var(--text-primary)] truncate">
-                    Archived Notes
-                  </span>
-                </span>
-                <span className="text-xs font-medium text-[var(--text-secondary)] tabular-nums shrink-0">
-                  {archivedNotes.length}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                tabIndex={drawerOpen ? 0 : -1}
-                onClick={() => {
-                  setDrawerOpen(false);
-                  navigate('trash');
-                }}
-                className="flex w-full min-h-[54px] items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#E45B5B]/12 text-[#E45B5B]">
-                    <Trash2 className="h-4 w-4" strokeWidth={1.85} />
-                  </span>
-                  <span className="text-[14px] font-semibold text-[#E45B5B] truncate">
-                    Trash
-                  </span>
-                </span>
-                <span className="text-xs font-medium text-[var(--text-secondary)] tabular-nums shrink-0">
-                  {trashedNotes.length}
-                </span>
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <p className="px-1 mb-1.5 text-[11px] font-semibold text-[var(--text-secondary)]">
-              General
-            </p>
-            <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
-              <button
-                type="button"
-                tabIndex={drawerOpen ? 0 : -1}
-                onClick={() => {
-                  setDrawerOpen(false);
-                  navigate('appearance');
-                }}
-                className="flex w-full min-h-[58px] items-center justify-between gap-2.5 px-3.5 py-2.5 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-3 min-w-0 flex-1">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                    <Moon className="h-4 w-4" strokeWidth={1.85} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[14px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                      Theme
-                    </span>
-                    <span className="block text-[11.5px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                      {themeLabel}
-                    </span>
-                  </span>
-                </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
-              </button>
-
-              <button
-                type="button"
-                tabIndex={drawerOpen ? 0 : -1}
-                onClick={() => {
-                  setDrawerOpen(false);
-                  handleNotePinClick();
-                }}
-                className="flex w-full min-h-[58px] items-center justify-between gap-2.5 px-3.5 py-2.5 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-3 min-w-0 flex-1">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                    <Lock className="h-4 w-4" strokeWidth={1.85} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[14px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                      Note Lock
-                    </span>
-                    <span className="block text-[11.5px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                      {!canUseNoteLock
-                        ? 'Premium'
-                        : noteLockMethod === 'fingerprint'
-                        ? biometryLabel
-                        : noteLockMethod === 'pin' && notePin
-                        ? '4-Digit PIN'
-                        : 'Off'}
-                    </span>
-                  </span>
-                </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
-              </button>
-            </div>
-          </div>
-        </nav>
-      </aside>
-
-      <InfoSheetDialog
-        open={pinSheetOpen}
-        title="Note Lock"
-        onClose={() => setPinSheetOpen(false)}
-      >
-        <div className="space-y-3">
-          <p className="text-sm text-[var(--text-secondary)]">
-            Choose either {biometryLabel} Unlock or a 4-Digit PIN for your locked notes. You can switch anytime.
-          </p>
-
-          <button
-            type="button"
-            disabled={!biometricSupported || biometricBusy}
-            onClick={() => {
-              void handleSelectFingerprintOption();
-            }}
-            className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left transition-colors cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed ${
-              noteLockMethod === 'fingerprint'
-                ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]/50'
-                : 'border-[var(--divider)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)]/60'
-            }`}
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                <Fingerprint className="h-5 w-5" strokeWidth={1.9} />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold text-[var(--text-primary)]">
-                  {biometryLabel} Unlock
-                </span>
-                <span className="block text-xs text-[var(--text-secondary)] truncate">
-                  {biometricSupported
-                    ? 'Unlock notes using your phone sensor'
-                    : 'Available on mobile devices with fingerprint'}
-                </span>
-              </span>
-            </span>
-            {noteLockMethod === 'fingerprint' && (
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-primary)] text-white dark:text-[#171717]">
-                <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            disabled={biometricBusy}
-            onClick={() => {
-              setPinSheetOpen(false);
-              setPinDialogOpen(true);
-            }}
-            className={`flex w-full items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-left transition-colors cursor-pointer disabled:opacity-60 ${
-              noteLockMethod === 'pin' && notePin
-                ? 'border-[var(--accent-primary)] bg-[var(--accent-soft)]/50'
-                : 'border-[var(--divider)] bg-[var(--bg-canvas)] hover:border-[var(--accent-primary)]/60'
-            }`}
-          >
-            <span className="flex items-center gap-3 min-w-0">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                <KeyRound className="h-5 w-5" strokeWidth={1.9} />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-sm font-semibold text-[var(--text-primary)]">
-                  4-Digit PIN
-                </span>
-                <span className="block text-xs text-[var(--text-secondary)] truncate">
-                  {noteLockMethod === 'pin' && notePin
-                    ? 'Active · Tap to change PIN'
-                    : 'Unlock notes with a 4-digit passcode'}
-                </span>
-              </span>
-            </span>
-            {noteLockMethod === 'pin' && notePin && (
-              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--accent-primary)] text-white dark:text-[#171717]">
-                <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
-              </span>
-            )}
-          </button>
-
-          {noteLockMethod && (
-            <button
-              type="button"
-              onClick={() => {
-                disableNoteLock();
-                setPinSheetOpen(false);
-              }}
-              className="w-full min-h-[44px] rounded-xl bg-[#E45B5B]/10 text-sm font-semibold text-[#E45B5B] cursor-pointer"
-            >
-              Turn Off Lock & Unlock All Notes
-            </button>
-          )}
-        </div>
-      </InfoSheetDialog>
-
-      <PinDialog
-        open={pinDialogOpen}
-        mode="create"
-        onSuccess={(newPin) => setNotePin(newPin)}
-        onClose={() => setPinDialogOpen(false)}
-      />
 
       <FolderNameDialog
         open={newFolderOpen}
@@ -828,6 +779,55 @@ export function NotesHomeScreen() {
           }
         }}
         onClose={() => setNewFolderOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteFolderTarget)}
+        title={`Delete "${deleteFolderTarget?.name}"?`}
+        description="Your notes inside won't be deleted. You can still find them on Home."
+        confirmLabel="Delete Folder"
+        onConfirm={() => {
+          if (deleteFolderTarget) {
+            deleteFolder(deleteFolderTarget.id);
+          }
+        }}
+        onClose={() => setDeleteFolderTarget(null)}
+      />
+
+      {selectionMode && (
+        <div className="fixed inset-x-0 bottom-[calc(1.25rem+env(safe-area-inset-bottom))] z-40 flex justify-center px-4">
+          <div className="flex items-center gap-3 rounded-full bg-[var(--bg-card)] border border-[var(--card-border)] px-3 py-2 shadow-[0_8px_24px_-4px_rgba(0,0,0,0.18)] dark:shadow-[0_10px_28px_-4px_rgba(0,0,0,0.55)]">
+            <button
+              type="button"
+              onClick={() => setSelectedIds([])}
+              aria-label="Cancel selection"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+            >
+              <X className="h-4 w-4" strokeWidth={2.2} />
+            </button>
+            <span className="text-sm font-semibold text-[var(--text-primary)] tabular-nums pr-1">
+              {selectedIds.length} selected
+            </span>
+            <button
+              type="button"
+              onClick={() => setMovePickerOpen(true)}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] px-4 text-xs font-semibold text-[var(--bg-card)] dark:text-[#171717] cursor-pointer"
+            >
+              <FolderInput className="h-3.5 w-3.5" strokeWidth={2.1} />
+              <span>Move</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      <FolderPickerDialog
+        open={movePickerOpen}
+        folders={folders}
+        selectedFolderId={
+          selectedFilter !== 'all' ? selectedFilter : folders[0]?.id ?? ''
+        }
+        onSelect={handleMoveSelected}
+        onClose={() => setMovePickerOpen(false)}
       />
     </NavigationShell>
   );
