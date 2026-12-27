@@ -6,7 +6,6 @@ import {
   CheckSquare,
   ChevronLeft,
   Code2,
-  Crown,
   Heading2,
   Highlighter,
   ImagePlus,
@@ -88,8 +87,6 @@ export function TextToolsScreen() {
     selectedTextTools,
     toggleSelectedTextTool,
     resetSelectedTextTools,
-    isPremium,
-    goBack,
   } = useNotes();
 
   const availableTools = TEXT_TOOLS_CATALOG.filter(
@@ -132,8 +129,6 @@ export function TextToolsScreen() {
         <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
           {availableTools.map((tool) => {
             const isSelected = selectedTextTools.includes(tool.id);
-            const isToolPremium = Boolean(textToolsConfig.tools[tool.id]?.premium);
-            const showLock = isToolPremium && !isPremium;
             const dimmed = !isSelected && limitReached;
 
             return (
@@ -163,13 +158,6 @@ export function TextToolsScreen() {
                     <span className="text-[14.5px] font-semibold text-[var(--text-primary)] truncate">
                       {tool.label}
                     </span>
-                    {showLock && (
-                      <Crown
-                        className="h-3.5 w-3.5 text-[var(--accent-primary)] shrink-0"
-                        strokeWidth={2.1}
-                        aria-label="Premium"
-                      />
-                    )}
                   </span>
                 </span>
 

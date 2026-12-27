@@ -84,3 +84,92 @@ export async function clearAppUpdateStatusBarNotification(): Promise<void> {
     // Ignore cleanup errors
   }
 }
+
+export const PDF_DOWNLOAD_CHANNEL_ID = 'notes_pdf_downloads';
+export const PDF_DOWNLOAD_NOTIFICATION_TYPE = 'pdf_download';
+let nextPdfNotificationId = 2100;
+
+async function ensurePdfDownloadChannel(): Promise<void> {
+  if (!isNativePlatform()) return;
+  try {
+    await LocalNotifications.createChannel({
+      id: PDF_DOWNLOAD_CHANNEL_ID,
+      name: 'PDF Downloads',
+      description: `Notifications when a PDF or backup finishes saving in ${APP_CONFIG.appName}`,
+      importance: 4,
+      visibility: 1,
+    });
+  } catch {
+    // Ignore channel errors on unsupported platforms
+  }
+}
+
+export async function notifyPdfDownloadComplete(params: {
+  fileName: string;
+  mode: 'drive' | 'saved' | 'shared' | 'downloaded';
+  mimeType: string;
+  fileUri?: string;
+  driveUrl?: string;
+  noteCount?: number;
+}): Promise<boolean> {
+  if (!isNativePlatform()) return false;
+  try {
+    const current = await LocalNotifications.checkPermissions();
+    let granted = current.display === 'granted';
+    if (!granted) {
+      const req = await LocalNotifications.requestPermissions();
+      granted = req.display === 'granted';
+    }
+    if (!granted) return false;
+
+    await ensurePdfDownloadChannel();
+    const id = nextPdfNotificationId++;
+    if (nextPdfNotificationId > 2999) {
+      nextPdfNotificationId = 2100;
+    }
+
+    const isZip = params.mimeType === 'application/zip';
+    const title =
+      params.mode === 'drive'
+        ? isZip
+          ? 'PDF Backup Saved to Drive'
+          : 'PDF Saved to Google Drive'
+        : isZip
+          ? 'PDF Backup Ready'
+          : 'PDF Download Complete';
+    const body =
+      params.mode === 'drive'
+        ? `${params.fileName} — Tap to open in Google Drive.`
+        : params.mode === 'saved'
+          ? `${params.fileName} saved to Documents/Note. Tap to open or share.`
+          : `${params.fileName} is ready. Tap to open or share.`;
+
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id,
+          title,
+          body,
+          channelId: PDF_DOWNLOAD_CHANNEL_ID,
+          smallIcon: 'ic_stat_notification',
+          iconColor: '#D6AD3A',
+          foreground: true,
+          isExactNotification: false,
+          extra: {
+            type: PDF_DOWNLOAD_NOTIFICATION_TYPE,
+            fileName: params.fileName,
+            mode: params.mode,
+            mimeType: params.mimeType,
+            fileUri: params.fileUri || '',
+            driveUrl: params.driveUrl || '',
+            noteCount: params.noteCount,
+          },
+        },
+      ],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+

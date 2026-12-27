@@ -6,7 +6,6 @@ import {
   FileText,
   Folder as FolderIcon,
   FolderPlus,
-  Lock,
   MoreHorizontal,
   Plus,
   Search,
@@ -14,7 +13,6 @@ import {
 } from 'lucide-react';
 import { ConfirmDialog, FolderNameDialog } from '../components/ConfirmDialog';
 import { NavigationShell } from '../components/NavigationShell';
-import { APP_CONFIG } from '../config/appConfig';
 import { useNotes } from '../context/NotesContext';
 import { CV_GENERATION_FOLDER_ID } from '../data/initialData';
 import { Folder } from '../types/notes';
@@ -28,17 +26,8 @@ export function FoldersScreen() {
     createFolder,
     renameFolder,
     deleteFolder,
-    canCreateFolder,
-    isPremium,
-    appControlsConfig,
-    requestUpgrade,
     navigate,
   } = useNotes();
-
-  const maxFoldersLimit = appControlsConfig.freeLimits.maxFolders;
-  const customFoldersCount = folders.filter(
-    (f) => !f.isSystem && f.id !== CV_GENERATION_FOLDER_ID
-  ).length;
   const [createOpen, setCreateOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<Folder | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Folder | null>(null);
@@ -65,12 +54,6 @@ export function FoldersScreen() {
   };
 
   const handleOpenCreateFolder = () => {
-    if (!canCreateFolder) {
-      requestUpgrade(
-        `Free plan supports up to ${maxFoldersLimit} folders. Upgrade to ${APP_CONFIG.premiumName} for unlimited folders.`
-      );
-      return;
-    }
     setCreateOpen(true);
   };
 
@@ -101,12 +84,6 @@ export function FoldersScreen() {
             </button>
           </div>
         </div>
-
-        {!isPremium && (
-          <p className="mt-1 text-xs text-[var(--text-secondary)] tabular-nums">
-            {customFoldersCount} of {maxFoldersLimit} free folders used
-          </p>
-        )}
       </header>
 
       <section className="px-5 sm:px-8 pt-2 space-y-6">
@@ -314,11 +291,7 @@ export function FoldersScreen() {
           onClick={handleOpenCreateFolder}
           className="flex w-full min-h-[48px] items-center justify-center gap-2 rounded-2xl border border-dashed border-[var(--accent-primary)]/60 bg-[var(--accent-soft)]/60 text-sm font-semibold text-[var(--text-primary)] hover:bg-[var(--accent-soft)] transition-colors cursor-pointer"
         >
-          {!canCreateFolder ? (
-            <Lock className="h-4 w-4 text-[var(--accent-primary)]" strokeWidth={2} />
-          ) : (
-            <Plus className="h-4 w-4 text-[var(--accent-primary)]" strokeWidth={2.2} />
-          )}
+          <Plus className="h-4 w-4 text-[var(--accent-primary)]" strokeWidth={2.2} />
           New Folder
         </button>
       </section>

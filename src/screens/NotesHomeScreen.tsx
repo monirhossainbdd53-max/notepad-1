@@ -38,9 +38,6 @@ export function NotesHomeScreen() {
     createFolder,
     deleteFolder,
     moveNoteToFolder,
-    canCreateFolder,
-    requestUpgrade,
-    canViewSubscriptionPage,
     appControlsConfig,
     account,
   } = useNotes();
@@ -183,12 +180,6 @@ export function NotesHomeScreen() {
 
   const handleOpenNewFolder = () => {
     setCreateMenuOpen(false);
-    if (!canCreateFolder) {
-      requestUpgrade(
-        `Free plan supports up to ${appControlsConfig.freeLimits.maxFolders} folders. Upgrade to ${APP_CONFIG.premiumName} for unlimited folders.`
-      );
-      return;
-    }
     setNewFolderOpen(true);
   };
 
@@ -350,13 +341,13 @@ export function NotesHomeScreen() {
               <button
                 type="button"
                 onClick={() => navigate('settings')}
-                aria-label={isGuest ? 'Profile and account' : `${account.name} account`}
+                aria-label={isGuest ? `${account.name || 'Offline Profile'}` : `${account.name} account`}
                 className="min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-full hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer shrink-0"
               >
-                {!isGuest && account.photoUrl && !avatarError ? (
+                {account.photoUrl && !avatarError ? (
                   <img
                     src={account.photoUrl}
-                    alt={account.name}
+                    alt={account.name || 'Offline Profile'}
                     referrerPolicy="no-referrer"
                     onError={() => setAvatarError(true)}
                     className="h-8 w-8 rounded-full object-cover border border-[var(--card-border)] shadow-[0_2px_8px_rgba(15,23,42,0.16)] dark:shadow-[0_2px_10px_rgba(0,0,0,0.5)]"
@@ -364,12 +355,12 @@ export function NotesHomeScreen() {
                 ) : (
                   <span
                     className={`flex h-8 w-8 items-center justify-center rounded-full border border-[var(--card-border)] shadow-[0_2px_8px_rgba(15,23,42,0.16)] dark:shadow-[0_2px_10px_rgba(0,0,0,0.5)] ${
-                      !isGuest && initials
+                      initials && account.name !== 'Offline Profile'
                         ? 'bg-[var(--accent-soft)] text-xs font-bold text-[var(--accent-primary)]'
                         : 'bg-[var(--bg-card)] text-[var(--text-primary)]'
                     }`}
                   >
-                    {!isGuest && initials ? (
+                    {initials && account.name !== 'Offline Profile' ? (
                       initials
                     ) : (
                       <User className="h-[18px] w-[18px]" strokeWidth={1.85} />
@@ -641,8 +632,7 @@ export function NotesHomeScreen() {
                 </p>
               )}
               {announcement.actionTarget !== 'none' &&
-                announcement.actionLabel &&
-                !(announcement.actionTarget === 'premium' && !canViewSubscriptionPage) && (() => {
+                announcement.actionLabel && (() => {
                 const targetScreen = announcement.actionTarget;
                 return (
                   <button

@@ -1,11 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Archive,
   Camera,
   Check,
   CheckCircle2,
   ChevronRight,
-  Crown,
   FileDown,
   FileText,
   Fingerprint,
@@ -17,7 +16,7 @@ import {
   LogOut,
   Mic,
   Moon,
-  RotateCcw,
+  Pencil,
   ShieldCheck,
   SlidersHorizontal,
   Trash2,
@@ -39,8 +38,6 @@ import { exportNotesAsPdfZip, exportNotesAsTextZip } from '../utils/exportNotesZ
 export function SettingsScreen() {
   const {
     account,
-    isPremium,
-    canViewSubscriptionPage,
     isAdmin,
     folders,
     notes,
@@ -50,7 +47,6 @@ export function SettingsScreen() {
     theme,
     textToolsConfig,
     selectedTextTools,
-    canUseNoteLock,
     notePin,
     setNotePin,
     noteLockMethod,
@@ -62,21 +58,21 @@ export function SettingsScreen() {
     authError,
     signInGoogleAccount,
     signOutGoogleAccount,
-    requestUpgrade,
-    billingBusy,
-    restorePurchase,
+    updateOfflineProfile,
     navigate,
     showToast,
   } = useNotes();
 
-  const [restoreOpen, setRestoreOpen] = useState(false);
-  const [restoreTxId, setRestoreTxId] = useState('');
-  const [restoreStatusMsg, setRestoreStatusMsg] = useState<string | null>(null);
   const [backingUpFormat, setBackingUpFormat] = useState<'pdf' | 'text' | null>(null);
   const [pinSheetOpen, setPinSheetOpen] = useState(false);
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const [biometricBusy, setBiometricBusy] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileNameDraft, setProfileNameDraft] = useState('');
+  const [profilePhotoDraft, setProfilePhotoDraft] = useState('');
+  const [profilePhotoBusy, setProfilePhotoBusy] = useState(false);
+  const profileFileInputRef = useRef<HTMLInputElement | null>(null);
   const [cameraPerm, setCameraPerm] = useState<'granted' | 'denied' | 'prompt' | 'unknown'>(
     'unknown'
   );
@@ -99,6 +95,69 @@ export function SettingsScreen() {
     setImgError(false);
   }, [account.photoUrl]);
 
+  const openOfflineProfileEditor = () => {
+    setProfileNameDraft(account.name === 'Offline Profile' ? '' : account.name || '');
+    setProfilePhotoDraft(account.photoUrl || '');
+    setProfileOpen(true);
+  };
+
+  const handleProfilePhotoChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('Please select an image file', 'danger');
+      return;
+    }
+
+    setProfilePhotoBusy(true);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) {
+        setProfilePhotoBusy(false);
+        showToast('Could not read image', 'danger');
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 256;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          setProfilePhotoDraft(canvas.toDataURL('image/jpeg', 0.82));
+        } else {
+          setProfilePhotoDraft(dataUrl);
+        }
+        setProfilePhotoBusy(false);
+      };
+      img.onerror = () => {
+        setProfilePhotoBusy(false);
+        showToast('Could not process image', 'danger');
+      };
+      img.src = dataUrl;
+    };
+    reader.onerror = () => {
+      setProfilePhotoBusy(false);
+      showToast('Could not read image', 'danger');
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveOfflineProfile = () => {
+    updateOfflineProfile({
+      name: profileNameDraft.trim() || 'Offline Profile',
+      photoUrl: profilePhotoDraft,
+    });
+    setProfileOpen(false);
+  };
+
   const selectedToolsCount = selectedTextTools.filter(
     (id) => textToolsConfig.tools[id]?.enabled !== false
   ).length;
@@ -113,10 +172,6 @@ export function SettingsScreen() {
       : 'System';
 
   const handleNotePinClick = () => {
-    if (!canUseNoteLock) {
-      requestUpgrade(`Secure Note Lock is a ${APP_CONFIG.premiumName} feature.`);
-      return;
-    }
     setPinSheetOpen(true);
   };
 
@@ -319,14 +374,14 @@ export function SettingsScreen() {
         format === 'pdf'
           ? await exportNotesAsPdfZip(notes, folders, { destination: 'device' })
           : await exportNotesAsTextZip(notes, folders, { destination: 'device' });
-      if (result.mode === 'saved') {
-        showToast(`Saved ${result.fileName} to Documents/Note`);
-      } else if (result.mode === 'shared') {
-        showToast(`Ready to save ${result.fileName}`);
-      } else {
-        showToast(
-          `Downloaded ${format === 'pdf' ? 'PDF' : 'TEXT'} backup (${result.count} notes)`
-        );
+      if (format === 'text') {
+        if (result.mode === 'saved') {
+          showToast(`Saved ${result.fileName} to Documents/Note`);
+        } else if (result.mode === 'shared') {
+          showToast(`Ready to save ${result.fileName}`);
+        } else {
+          showToast(`Downloaded TEXT backup (${result.count} notes)`);
+        }
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Backup unavailable';
@@ -348,24 +403,41 @@ export function SettingsScreen() {
         {/* Profile & Account */}
         <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] p-4 sm:p-5 space-y-4">
           <div className="flex items-center gap-3.5 sm:gap-4">
-            {!isGuest && account.photoUrl && !imgError ? (
-              <img
-                src={account.photoUrl}
-                alt={account.name}
-                referrerPolicy="no-referrer"
-                onError={() => setImgError(true)}
-                className="h-14 w-14 sm:h-16 sm:w-16 shrink-0 rounded-full object-cover border border-[var(--divider)]"
-              />
-            ) : (
-              <div className="flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-lg font-bold text-[var(--accent-primary)]">
-                {isGuest ? <User className="h-6 w-6" /> : initials || <User className="h-6 w-6" />}
-              </div>
-            )}
+            <div className="relative shrink-0">
+              {account.photoUrl && !imgError ? (
+                <img
+                  src={account.photoUrl}
+                  alt={account.name || 'Offline Profile'}
+                  referrerPolicy="no-referrer"
+                  onError={() => setImgError(true)}
+                  className="h-14 w-14 sm:h-16 sm:w-16 rounded-full object-cover border border-[var(--divider)]"
+                />
+              ) : (
+                <div className="flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center rounded-full bg-[var(--accent-soft)] text-lg font-bold text-[var(--accent-primary)]">
+                  {initials && account.name !== 'Offline Profile' ? (
+                    initials
+                  ) : (
+                    <User className="h-6 w-6" />
+                  )}
+                </div>
+              )}
+
+              {isGuest && (
+                <button
+                  type="button"
+                  onClick={openOfflineProfileEditor}
+                  aria-label="Edit offline profile"
+                  className="absolute -right-0.5 -bottom-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-[var(--bg-card)] border border-[var(--divider)] text-[var(--text-primary)] shadow-sm hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+                >
+                  <Pencil className="h-3 w-3" strokeWidth={2.2} />
+                </button>
+              )}
+            </div>
 
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 min-w-0">
                 <p className="text-base font-semibold text-[var(--text-primary)] truncate">
-                  {isGuest ? 'Guest Account' : account.name}
+                  {account.name || 'Offline Profile'}
                 </p>
                 {!isGuest && account.emailVerified && (
                   <span
@@ -378,13 +450,22 @@ export function SettingsScreen() {
                 )}
               </div>
               <p className="text-xs sm:text-sm text-[var(--text-secondary)] truncate">
-                {isGuest ? 'Saved on this device' : account.email}
+                {isGuest ? 'Offline · Saved on this device' : account.email}
               </p>
               <p className="mt-1 text-xs text-[var(--text-secondary)] tabular-nums">
-                {isPremium ? 'Premium' : 'Free'} · {activeNotes.length} notes · {folders.length}{' '}
-                folders
+                {activeNotes.length} notes · {folders.length} folders
               </p>
             </div>
+
+            {isGuest && (
+              <button
+                type="button"
+                onClick={openOfflineProfileEditor}
+                className="shrink-0 min-h-[34px] rounded-full border border-[var(--divider)] bg-[var(--bg-canvas)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+              >
+                Edit
+              </button>
+            )}
           </div>
 
           {isGuest ? (
@@ -509,9 +590,7 @@ export function SettingsScreen() {
                     Note Lock
                   </span>
                   <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    {!canUseNoteLock
-                      ? 'Premium'
-                      : noteLockMethod === 'fingerprint'
+                    {noteLockMethod === 'fingerprint'
                       ? biometryLabel
                       : noteLockMethod === 'pin' && notePin
                       ? '4-Digit PIN'
@@ -614,61 +693,6 @@ export function SettingsScreen() {
             </button>
           </div>
         </div>
-
-        {/* Premium (Hidden for active subscribers and Try Mode users) */}
-        {canViewSubscriptionPage && (
-          <div>
-            <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
-              Premium
-            </h2>
-            <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
-              <button
-                type="button"
-                onClick={() => navigate('premium')}
-                className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-3.5 min-w-0 flex-1">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                    <Crown className="h-[18px] w-[18px]" strokeWidth={1.9} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                      Subscription
-                    </span>
-                    <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                      See plans &amp; extra features
-                    </span>
-                  </span>
-                </span>
-                <span className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-[var(--text-secondary)]">
-                  <span>{isPremium ? 'Premium' : 'Free'}</span>
-                  <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setRestoreOpen(true)}
-                className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
-              >
-                <span className="flex items-center gap-3.5 min-w-0 flex-1">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                    <RotateCcw className="h-[18px] w-[18px]" strokeWidth={1.85} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                      Restore Purchase
-                    </span>
-                    <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                      Get back a plan you paid for
-                    </span>
-                  </span>
-                </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Permissions */}
         <div>
@@ -826,53 +850,6 @@ export function SettingsScreen() {
       </section>
 
       <InfoSheetDialog
-        open={restoreOpen}
-        title="Restore Purchase"
-        onClose={() => {
-          setRestoreOpen(false);
-          setRestoreStatusMsg(null);
-        }}
-      >
-        <div className="space-y-4">
-          <p className="text-sm text-[var(--text-secondary)]">
-            {account.email
-              ? `Check plans linked to ${account.email}, or paste your payment ID below.`
-              : 'Paste your payment ID below, or sign in with Google to bring back your plan.'}
-          </p>
-
-          <input
-            type="text"
-            value={restoreTxId}
-            onChange={(e) => setRestoreTxId(e.target.value)}
-            placeholder="Transaction ID (optional)"
-            aria-label="Transaction ID"
-            className="w-full min-h-[44px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)]"
-          />
-
-          {restoreStatusMsg && (
-            <p className="text-xs text-[var(--text-secondary)]">{restoreStatusMsg}</p>
-          )}
-
-          <button
-            type="button"
-            disabled={billingBusy}
-            onClick={() => {
-              void restorePurchase(restoreTxId).then((res) => {
-                setRestoreStatusMsg(res.message);
-                if (res.restored) {
-                  setRestoreOpen(false);
-                }
-              });
-            }}
-            className="flex w-full min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] disabled:opacity-60 cursor-pointer"
-          >
-            {billingBusy && <Loader2 className="h-4 w-4 animate-spin" />}
-            Restore Plan
-          </button>
-        </div>
-      </InfoSheetDialog>
-
-      <InfoSheetDialog
         open={pinSheetOpen}
         title="Note Lock"
         onClose={() => setPinSheetOpen(false)}
@@ -963,6 +940,109 @@ export function SettingsScreen() {
               Turn Off Lock &amp; Unlock All Notes
             </button>
           )}
+        </div>
+      </InfoSheetDialog>
+
+      <InfoSheetDialog
+        open={profileOpen}
+        title="Offline Profile"
+        onClose={() => setProfileOpen(false)}
+      >
+        <div className="space-y-4">
+          <div className="flex flex-col items-center gap-3 pt-1">
+            <div className="relative">
+              {profilePhotoDraft ? (
+                <img
+                  src={profilePhotoDraft}
+                  alt={profileNameDraft || 'Offline Profile'}
+                  className="h-20 w-20 rounded-full object-cover border border-[var(--divider)]"
+                />
+              ) : (
+                <div className="flex h-20 w-20 items-center justify-center rounded-full bg-[var(--accent-soft)] text-xl font-bold text-[var(--accent-primary)]">
+                  {profileNameDraft.trim() ? (
+                    profileNameDraft
+                      .trim()
+                      .split(' ')
+                      .filter(Boolean)
+                      .map((p) => p[0])
+                      .join('')
+                      .slice(0, 2)
+                      .toUpperCase()
+                  ) : (
+                    <User className="h-8 w-8" strokeWidth={1.85} />
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={profilePhotoBusy}
+                onClick={() => profileFileInputRef.current?.click()}
+                aria-label="Choose profile photo"
+                className="absolute right-0 bottom-0 flex h-8 w-8 items-center justify-center rounded-full bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] text-[var(--bg-card)] dark:text-[#171717] shadow-md hover:opacity-90 disabled:opacity-60 transition-opacity cursor-pointer"
+              >
+                {profilePhotoBusy ? (
+                  <Loader2 className="h-4 w-4 animate-spin" strokeWidth={2.2} />
+                ) : (
+                  <Camera className="h-4 w-4" strokeWidth={2.1} />
+                )}
+              </button>
+            </div>
+
+            <input
+              ref={profileFileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleProfilePhotoChange}
+              className="hidden"
+            />
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={profilePhotoBusy}
+                onClick={() => profileFileInputRef.current?.click()}
+                className="min-h-[34px] rounded-full bg-[var(--bg-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                {profilePhotoDraft ? 'Change Photo' : 'Add Photo'}
+              </button>
+              {profilePhotoDraft && (
+                <button
+                  type="button"
+                  onClick={() => setProfilePhotoDraft('')}
+                  className="min-h-[34px] rounded-full bg-[#E45B5B]/10 px-3.5 text-xs font-semibold text-[#E45B5B] hover:opacity-90 transition-opacity cursor-pointer"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+          </div>
+
+          <input
+            type="text"
+            value={profileNameDraft}
+            onChange={(e) => setProfileNameDraft(e.target.value)}
+            maxLength={40}
+            placeholder="Your name"
+            className="w-full min-h-[44px] rounded-xl border border-[var(--divider)] bg-[var(--bg-canvas)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/75 focus:outline-none focus:border-[var(--accent-primary)] transition-colors"
+          />
+
+          <div className="flex gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setProfileOpen(false)}
+              className="flex-1 min-h-[44px] rounded-full bg-[var(--bg-subtle)] text-sm font-semibold text-[var(--text-primary)] hover:opacity-90 transition-opacity cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveOfflineProfile}
+              className="flex-1 min-h-[44px] rounded-full bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] hover:opacity-90 transition-opacity cursor-pointer"
+            >
+              Save
+            </button>
+          </div>
         </div>
       </InfoSheetDialog>
 

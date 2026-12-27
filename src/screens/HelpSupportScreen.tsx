@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   ChevronDown,
-  ChevronLeft,
   FileText,
   HelpCircle,
   Loader2,
@@ -21,12 +20,8 @@ const FAQS = [
     a: 'Every edit to your note title, content, or images is saved automatically to your device within a fraction of a second.',
   },
   {
-    q: 'What is included in the Free plan vs Premium?',
-    a: 'Free includes up to 25 active notes, 4 folders, basic formatting, 1 image per note, and Light/Dark modes. Premium unlocks unlimited notes, unlimited folders, advanced formatting, curated themes, and PIN note lock.',
-  },
-  {
     q: 'How do I protect a sensitive note with a PIN?',
-    a: `With ${APP_CONFIG.premiumName} active, open any note menu and tap Lock Note to set a 4-digit PIN. Locked notes hide their preview until unlocked.`,
+    a: 'Open any note menu and tap Lock Note to set a 4-digit PIN or biometric unlock. Locked notes hide their preview until unlocked.',
   },
   {
     q: 'How do themes and Dark Mode work?',
@@ -35,7 +30,7 @@ const FAQS = [
 ];
 
 export function HelpSupportScreen() {
-  const { account, goBack, showToast } = useNotes();
+  const { account, showToast } = useNotes();
   const [activeTab, setActiveTab] = useState<SupportTab>('help');
   const [openIndex, setOpenIndex] = useState<number | null>(0);
   const [email, setEmail] = useState(
@@ -214,7 +209,7 @@ export function HelpSupportScreen() {
             <div className="space-y-3 text-sm leading-relaxed text-[var(--text-secondary)]">
               <p>
                 {APP_CONFIG.appName} stores your notes, folders, and preferences locally on your
-                device. If you continue in Guest mode, nothing leaves your device unless you choose
+                device. If you continue in Offline profile mode, nothing leaves your device unless you choose
                 to translate a selected text snippet.
               </p>
               <p>
@@ -255,10 +250,6 @@ export function HelpSupportScreen() {
                 Google Sign-In and Google Drive backup are optional features for personal cloud
                 backup. Translation relies on third-party translation endpoints only for the text you
                 explicitly select to translate.
-              </p>
-              <p>
-                Subscription billing and purchase restoration will connect to the configured payment
-                provider once enabled.
               </p>
             </div>
           </div>

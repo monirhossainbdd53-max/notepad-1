@@ -22,7 +22,6 @@ import {
   NoteFontSize,
   normalizeNoteFontSize,
   NoteLockMethod,
-  PreviewModeConfig,
   ScreenName,
   TextToolId,
   TextToolRule,
@@ -45,19 +44,7 @@ import {
   subscribeBiometryChange,
   verifyBiometricIdentity,
 } from '../utils/biometricHelper';
-import {
-  restorePurchaseOnServer,
-  verifyPurchaseTransaction,
-} from '../services/billingService';
-import {
-  DEFAULT_PREVIEW_CONFIG,
-  FirestoreSyncState,
-  getPreviewExpiresAtMs,
-  isAdminAccount,
-  loadCachedPreviewConfig,
-  savePreviewModeConfig,
-  subscribePreviewModeConfig,
-} from '../services/adminConfigService';
+import { isAdminAccount } from '../services/adminConfigService';
 import {
   loadCachedAboutConfig,
   saveAboutAppConfig,
@@ -81,19 +68,58 @@ import {
 } from '../services/appControlsService';
 
 const STORAGE_KEY = 'notes_app_state_v2';
+const OFFLINE_PROFILE_KEY = 'notes_offline_profile_v1';
+
+interface OfflineProfileData {
+  name: string;
+  photoUrl: string;
+}
+
+function loadOfflineProfile(): OfflineProfileData {
+  try {
+    const raw = localStorage.getItem(OFFLINE_PROFILE_KEY);
+    if (!raw) return { name: INITIAL_ACCOUNT.name, photoUrl: '' };
+    const parsed = JSON.parse(raw) as Partial<OfflineProfileData>;
+    const name =
+      typeof parsed.name === 'string' && parsed.name.trim()
+        ? parsed.name.trim()
+        : INITIAL_ACCOUNT.name;
+    const photoUrl = typeof parsed.photoUrl === 'string' ? parsed.photoUrl : '';
+    return { name, photoUrl };
+  } catch {
+    return { name: INITIAL_ACCOUNT.name, photoUrl: '' };
+  }
+}
+
+function saveOfflineProfile(profile: OfflineProfileData): void {
+  try {
+    localStorage.setItem(OFFLINE_PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function buildOfflineAccount(profile?: OfflineProfileData): UserAccount {
+  const data = profile || loadOfflineProfile();
+  return {
+    name: data.name.trim() || INITIAL_ACCOUNT.name,
+    email: '',
+    photoUrl: data.photoUrl || '',
+    emailVerified: false,
+    isGuest: true,
+  };
+}
 
 interface PersistedState {
   notes: Note[];
   folders: Folder[];
   theme: ThemePreference;
   noteFontSize: NoteFontSize;
-  isPremium: boolean;
   notePin: string | null;
   noteLockMethod: NoteLockMethod;
   account: UserAccount;
   recentSearches: string[];
   hasOnboarded: boolean;
-  previewStartedAt: number;
   seededDefaultStoryV1: boolean;
 }
 
@@ -150,19 +176,7 @@ interface NotesContextValue {
   setTheme: (theme: ThemePreference) => void;
   noteFontSize: NoteFontSize;
   setNoteFontSize: (size: NoteFontSize) => void;
-  isPremium: boolean;
-  setIsPremium: (value: boolean) => void;
-  hasPaidSubscription: boolean;
-  isPreviewAvailable: boolean;
-  canViewSubscriptionPage: boolean;
-  previewConfig: PreviewModeConfig;
-  previewSyncState: FirestoreSyncState;
-  previewSyncError: string | null;
   isAdmin: boolean;
-  adminSaving: boolean;
-  updateAdminPreviewConfig: (
-    next: Pick<PreviewModeConfig, 'enabled' | 'days'>
-  ) => Promise<boolean>;
   aboutConfig: AboutAppConfig;
   aboutSyncError: string | null;
   aboutSaving: boolean;
@@ -182,15 +196,8 @@ interface NotesContextValue {
   appControlsSyncError: string | null;
   appControlsSaving: boolean;
   updateAdminAppControlsConfig: (
-    next: Pick<AppControlsConfig, 'freeLimits' | 'announcement' | 'premiumControls'>
+    next: Pick<AppControlsConfig, 'announcement'>
   ) => Promise<boolean>;
-  canUseNoteLock: boolean;
-  canCreateNote: boolean;
-  canCreateFolder: boolean;
-  maxImagesAllowed: number;
-  upgradePromptReason: string | null;
-  requestUpgrade: (reason: string) => void;
-  dismissUpgradePrompt: () => void;
   notePin: string | null;
   setNotePin: (pin: string | null) => void;
   noteLockMethod: NoteLockMethod;
@@ -208,10 +215,9 @@ interface NotesContextValue {
   account: UserAccount;
   authLoading: boolean;
   authError: string | null;
-  billingBusy: boolean;
   signInGoogleAccount: () => Promise<void>;
   signOutGoogleAccount: () => Promise<void>;
-  restorePurchase: (transactionId?: string) => Promise<{ restored: boolean; message: string }>;
+  updateOfflineProfile: (patch: { name?: string; photoUrl?: string }) => void;
   recentSearches: string[];
   addRecentSearch: (query: string) => void;
   clearRecentSearches: () => void;
@@ -244,33 +250,23 @@ const defaultPersistedState: PersistedState = {
   folders: DEFAULT_FOLDERS,
   theme: 'system',
   noteFontSize: NOTE_FONT_SIZE_DEFAULT,
-  isPremium: false,
   notePin: null,
   noteLockMethod: null,
   account: INITIAL_ACCOUNT,
   recentSearches: INITIAL_RECENT_SEARCHES,
   hasOnboarded: false,
-  previewStartedAt: Date.now(),
   seededDefaultStoryV1: true,
 };
 
 function loadInitialState(): PersistedState {
-  const fallbackNow = Date.now();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
       return {
         ...defaultPersistedState,
-        previewStartedAt: fallbackNow,
       };
     }
     const parsed = JSON.parse(raw) as Partial<PersistedState>;
-    const previewStartedAt =
-      typeof parsed.previewStartedAt === 'number' &&
-      Number.isFinite(parsed.previewStartedAt) &&
-      parsed.previewStartedAt > 0
-        ? parsed.previewStartedAt
-        : fallbackNow;
 
     const rawLoadedFolders: Folder[] = Array.isArray(parsed.folders)
       ? [...parsed.folders]
@@ -297,6 +293,7 @@ function loadInitialState(): PersistedState {
       }
     }
 
+    const fallbackNow = Date.now();
     const fallbackIso = new Date(fallbackNow).toISOString();
     const cleanedNotes: Note[] = loadedNotes
       .map((n) =>
@@ -317,7 +314,6 @@ function loadInitialState(): PersistedState {
           ? parsed.theme
           : 'system',
       noteFontSize: normalizeNoteFontSize(parsed.noteFontSize),
-      isPremium: Boolean(parsed.isPremium),
       notePin: typeof parsed.notePin === 'string' ? parsed.notePin : null,
       noteLockMethod:
         parsed.noteLockMethod === 'pin' || parsed.noteLockMethod === 'fingerprint'
@@ -329,31 +325,44 @@ function loadInitialState(): PersistedState {
           : null,
       account: (() => {
         const saved = parsed.account;
+        const offlineFallback = buildOfflineAccount();
         if (
           !saved ||
           (!saved.uid &&
             saved.name === 'Riyad Islam' &&
             saved.email === APP_CONFIG.adminEmail)
         ) {
-          return defaultPersistedState.account;
+          return offlineFallback;
+        }
+        const isGuest = saved.uid ? false : saved.isGuest !== false;
+        if (isGuest) {
+          const normalizedName =
+            !saved.name || saved.name === 'Guest Account'
+              ? offlineFallback.name
+              : saved.name;
+          return {
+            ...offlineFallback,
+            ...saved,
+            name: normalizedName,
+            photoUrl: saved.photoUrl || offlineFallback.photoUrl,
+            isGuest: true,
+          };
         }
         return {
           ...defaultPersistedState.account,
           ...saved,
-          isGuest: saved.uid ? false : saved.isGuest !== false,
+          isGuest: false,
         };
       })(),
       recentSearches: Array.isArray(parsed.recentSearches)
         ? parsed.recentSearches
         : defaultPersistedState.recentSearches,
       hasOnboarded: Boolean(parsed.hasOnboarded),
-      previewStartedAt,
       seededDefaultStoryV1: true,
     };
   } catch {
     return {
       ...defaultPersistedState,
-      previewStartedAt: fallbackNow,
     };
   }
 }
@@ -374,7 +383,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   const [folders, setFolders] = useState<Folder[]>(initial.folders);
   const [theme, setThemeState] = useState<ThemePreference>(initial.theme);
   const [noteFontSize, setNoteFontSizeState] = useState<NoteFontSize>(initial.noteFontSize);
-  const [isPremiumState, setIsPremiumState] = useState<boolean>(initial.isPremium);
   const [notePin, setNotePinState] = useState<string | null>(initial.notePin);
   const [noteLockMethod, setNoteLockMethodState] = useState<NoteLockMethod>(
     initial.noteLockMethod
@@ -386,7 +394,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   const pendingUnlockRef = useRef<PendingUnlock | null>(null);
   pendingUnlockRef.current = pendingUnlock;
   const biometricUnlockingRef = useRef(false);
-  const [upgradePromptReason, setUpgradePromptReason] = useState<string | null>(null);
 
   const [systemDark, setSystemDark] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -395,12 +402,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   const [account, setAccount] = useState<UserAccount>(initial.account);
   const [recentSearches, setRecentSearches] = useState<string[]>(initial.recentSearches);
   const [hasOnboarded, setHasOnboarded] = useState<boolean>(initial.hasOnboarded);
-  const [previewStartedAt] = useState<number>(initial.previewStartedAt);
-  const [previewConfig, setPreviewConfig] = useState<PreviewModeConfig>(() =>
-    loadCachedPreviewConfig()
-  );
-  const [previewSyncState, setPreviewSyncState] = useState<FirestoreSyncState>('loading');
-  const [previewSyncError, setPreviewSyncError] = useState<string | null>(null);
   const [aboutConfig, setAboutConfig] = useState<AboutAppConfig>(() => loadCachedAboutConfig());
   const [aboutSyncError, setAboutSyncError] = useState<string | null>(null);
   const [aboutSaving, setAboutSaving] = useState(false);
@@ -418,10 +419,8 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   const [appControlsSyncError, setAppControlsSyncError] = useState<string | null>(null);
   const [appControlsSaving, setAppControlsSaving] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [adminSaving, setAdminSaving] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [billingBusy, setBillingBusy] = useState(false);
 
   const [history, setHistory] = useState<HistoryEntry[]>([
     {
@@ -453,13 +452,11 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
         folders,
         theme,
         noteFontSize,
-        isPremium: isPremiumState,
         notePin,
         noteLockMethod,
         account,
         recentSearches,
         hasOnboarded,
-        previewStartedAt,
         seededDefaultStoryV1: true,
       };
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
@@ -471,13 +468,11 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     folders,
     theme,
     noteFontSize,
-    isPremiumState,
     notePin,
     noteLockMethod,
     account,
     recentSearches,
     hasOnboarded,
-    previewStartedAt,
   ]);
 
   useEffect(() => {
@@ -497,29 +492,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     root.classList.toggle('sage', resolvedTheme === 'sage');
   }, [resolvedTheme]);
 
-  const hasPaidSubscription = useMemo(() => {
-    if (!account.lastTransactionId) return false;
-    if (!account.premiumExpiresAt) return true;
-    const expiry = new Date(account.premiumExpiresAt).getTime();
-    return Number.isFinite(expiry) && expiry > nowMs;
-  }, [account.lastTransactionId, account.premiumExpiresAt, nowMs]);
-
-  const previewExpiresAtMs = useMemo(
-    () => getPreviewExpiresAtMs(previewConfig, previewStartedAt),
-    [previewConfig, previewStartedAt]
-  );
-
-  const isPreviewAvailable = useMemo(() => {
-    if (!previewConfig.enabled || previewExpiresAtMs <= 0) return false;
-    return nowMs < previewExpiresAtMs;
-  }, [nowMs, previewConfig.enabled, previewExpiresAtMs]);
-
-  const isInTryMode = isPreviewAvailable || (isPremiumState && !hasPaidSubscription);
-  const canViewSubscriptionPage = !hasPaidSubscription && !isInTryMode;
-  const isPremium = hasPaidSubscription || isInTryMode;
-
-  const canUseNoteLock =
-    isPremium || !appControlsConfig.premiumControls.features.noteLock;
 
   useEffect(() => {
     document.documentElement.removeAttribute('data-palette');
@@ -544,7 +516,7 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
           isGuest: false,
         }));
       } else {
-        setAccount((prev) => (prev.uid ? INITIAL_ACCOUNT : { ...prev, isGuest: true }));
+        setAccount((prev) => (prev.uid ? buildOfflineAccount() : { ...prev, isGuest: true }));
       }
     });
     return () => unsubscribe();
@@ -602,61 +574,7 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  useEffect(() => {
-    const unsubscribe = subscribePreviewModeConfig((config, syncState, errMsg) => {
-      setPreviewConfig(config || DEFAULT_PREVIEW_CONFIG);
-      setPreviewSyncState(syncState);
-      setPreviewSyncError(errMsg || null);
-      setNowMs(Date.now());
-    });
-    return () => unsubscribe();
-  }, []);
-
   const isAdmin = useMemo(() => isAdminAccount(account), [account]);
-
-  useEffect(() => {
-    if (!previewConfig.enabled || previewExpiresAtMs <= 0) return;
-    const now = Date.now();
-    const remaining = previewExpiresAtMs - now;
-    if (remaining <= 0) {
-      setNowMs((prev) => (prev < previewExpiresAtMs ? now : prev));
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setNowMs(Date.now());
-    }, Math.min(remaining + 25, 2147483647));
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        setNowMs(Date.now());
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', handleVisibility);
-    };
-  }, [previewConfig.enabled, previewExpiresAtMs]);
-
-  useEffect(() => {
-    if (isPremiumState && !isPreviewAvailable && !hasPaidSubscription) {
-      setIsPremiumState(false);
-    }
-  }, [hasPaidSubscription, isPremiumState, isPreviewAvailable]);
-
-  useEffect(() => {
-    if (!canViewSubscriptionPage) {
-      setUpgradePromptReason((prev) => (prev === null ? prev : null));
-      if (screen === 'premium') {
-        setHistory((prev) => {
-          const filtered = prev.filter((item) => item.screen !== 'premium');
-          return filtered.length > 0
-            ? filtered
-            : [{ screen: 'home', noteId: null, folderId: null }];
-        });
-      }
-    }
-  }, [canViewSubscriptionPage, screen]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -701,54 +619,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
 
   const dismissToast = useCallback(() => setToast(null), []);
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const status = params.get('billing_status');
-    const tranId = params.get('tran_id');
-    if (!status) return;
-
-    const cleanUrl = () => {
-      try {
-        window.history.replaceState({}, '', window.location.pathname);
-      } catch {
-        // Ignore history errors
-      }
-    };
-
-    if ((status === 'success' || status === 'verify_binance') && tranId) {
-      setBillingBusy(true);
-      void verifyPurchaseTransaction(tranId)
-        .then((res) => {
-          if (res.verified && res.purchase) {
-            setIsPremiumState(true);
-            setAccount((prev) => ({
-              ...prev,
-              lastTransactionId: res.purchase?.tranId,
-              premiumExpiresAt: res.purchase?.expiresAt,
-            }));
-            showToast(`${APP_CONFIG.premiumName} activated!`);
-          } else {
-            showToast(res.error || 'Payment could not be verified yet', 'danger');
-          }
-        })
-        .catch(() => {
-          showToast('Could not verify payment right now', 'danger');
-        })
-        .finally(() => {
-          setBillingBusy(false);
-          cleanUrl();
-        });
-      return;
-    }
-
-    if (status === 'cancelled') {
-      showToast('Payment cancelled');
-    } else if (status === 'failed') {
-      showToast('Payment failed', 'danger');
-    }
-    cleanUrl();
-  }, [showToast]);
 
   const signInGoogleAccount = useCallback(async () => {
     setAuthLoading(true);
@@ -791,57 +661,37 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     try {
       setAuthError(null);
       await signOutGoogle();
-      setAccount(INITIAL_ACCOUNT);
-      showToast('Signed out · Switched to Guest Account');
+      setAccount(buildOfflineAccount());
+      showToast('Signed out · Switched to Offline Profile');
     } catch {
       showToast('Could not sign out', 'danger');
     }
   }, [showToast]);
 
-  const requestUpgrade = useCallback(
-    (reason: string) => {
-      if (!canViewSubscriptionPage) return;
-      setUpgradePromptReason(reason);
+  const updateOfflineProfile = useCallback(
+    (patch: { name?: string; photoUrl?: string }) => {
+      const current = loadOfflineProfile();
+      const next: OfflineProfileData = {
+        name:
+          patch.name !== undefined
+            ? patch.name.trim() || INITIAL_ACCOUNT.name
+            : current.name,
+        photoUrl: patch.photoUrl !== undefined ? patch.photoUrl : current.photoUrl,
+      };
+      saveOfflineProfile(next);
+      setAccount((prev) =>
+        prev.isGuest === false
+          ? prev
+          : {
+              ...prev,
+              name: next.name,
+              photoUrl: next.photoUrl,
+              isGuest: true,
+            }
+      );
+      showToast('Offline profile saved');
     },
-    [canViewSubscriptionPage]
-  );
-
-  const dismissUpgradePrompt = useCallback(() => {
-    setUpgradePromptReason(null);
-  }, []);
-
-  const restorePurchase = useCallback(
-    async (transactionId?: string): Promise<{ restored: boolean; message: string }> => {
-      setBillingBusy(true);
-      try {
-        const result = await restorePurchaseOnServer({
-          email: account.email || undefined,
-          transactionId: transactionId?.trim() || account.lastTransactionId || undefined,
-        });
-        if (result.restored && result.purchase) {
-          setIsPremiumState(true);
-          setAccount((prev) => ({
-            ...prev,
-            lastTransactionId: result.purchase?.tranId,
-            premiumExpiresAt: result.purchase?.expiresAt,
-          }));
-          const msg = 'Premium subscription restored';
-          showToast(msg);
-          return { restored: true, message: msg };
-        }
-        const msg = result.message || 'No active verified purchase found.';
-        showToast(msg);
-        return { restored: false, message: msg };
-      } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : 'Unable to reach billing verification server';
-        showToast(msg, 'danger');
-        return { restored: false, message: msg };
-      } finally {
-        setBillingBusy(false);
-      }
-    },
-    [account.email, account.lastTransactionId, showToast]
+    [showToast]
   );
 
   const activeNotes = useMemo(
@@ -855,15 +705,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     [notes]
   );
 
-  const canCreateNote =
-    isPremium || activeNotes.length < appControlsConfig.freeLimits.maxActiveNotes;
-  const userCreatedFolderCount = folders.filter((f) => !f.isSystem).length;
-  const canCreateFolder =
-    isPremium || userCreatedFolderCount < appControlsConfig.freeLimits.maxFolders;
-  const maxImagesAllowed = isPremium
-    ? Number.POSITIVE_INFINITY
-    : appControlsConfig.freeLimits.maxImagesPerNote;
-
   const registerBackHandler = useCallback((fn: () => boolean) => {
     const id = ++backHandlerSeqRef.current;
     backHandlersRef.current.push({ id, fn });
@@ -874,9 +715,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
 
   const performNavigate = useCallback(
     (next: ScreenName, options?: NavigateOptions) => {
-      if (next === 'premium' && !canViewSubscriptionPage) {
-        return;
-      }
       const prev = historyRef.current;
       const current = prev[prev.length - 1];
       const nextEntry: HistoryEntry = {
@@ -906,7 +744,7 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
       }
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     },
-    [canViewSubscriptionPage]
+    []
   );
 
   const navigate = useCallback(
@@ -1103,44 +941,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     setNoteFontSizeState(normalizeNoteFontSize(size));
   }, []);
 
-  const setIsPremium = useCallback(
-    (value: boolean) => {
-      if (value && !isPreviewAvailable && !hasPaidSubscription) {
-        return;
-      }
-      setIsPremiumState(value);
-      showToast(value ? 'Previewing Premium plan' : 'Previewing Free plan');
-    },
-    [hasPaidSubscription, isPreviewAvailable, showToast]
-  );
-
-  const updateAdminPreviewConfig = useCallback(
-    async (next: Pick<PreviewModeConfig, 'enabled' | 'days'>): Promise<boolean> => {
-      if (!isAdmin) {
-        showToast('Admin access required', 'danger');
-        return false;
-      }
-      setAdminSaving(true);
-      try {
-        const saved = await savePreviewModeConfig(next);
-        setPreviewConfig(saved);
-        setPreviewSyncState('synced');
-        setPreviewSyncError(null);
-        setNowMs(Date.now());
-        showToast('Preview timer saved');
-        return true;
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Could not save admin settings';
-        setPreviewSyncState('error');
-        setPreviewSyncError(msg);
-        showToast(msg, 'danger');
-        return false;
-      } finally {
-        setAdminSaving(false);
-      }
-    },
-    [isAdmin, showToast]
-  );
 
   const updateAdminAboutConfig = useCallback(
     async (
@@ -1231,9 +1031,7 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   }, [showToast]);
 
   const updateAdminAppControlsConfig = useCallback(
-    async (
-      next: Pick<AppControlsConfig, 'freeLimits' | 'announcement' | 'premiumControls'>
-    ): Promise<boolean> => {
+    async (next: Pick<AppControlsConfig, 'announcement'>): Promise<boolean> => {
       if (!isAdmin) {
         showToast('Admin access required', 'danger');
         return false;
@@ -1297,10 +1095,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
 
   const toggleLockNote = useCallback(
     (noteId: string) => {
-      if (!canUseNoteLock) {
-        requestUpgrade(`Secure Note Lock is a ${APP_CONFIG.premiumName} feature.`);
-        return;
-      }
       setNotes((prev) =>
         prev.map((n) => {
           if (n.id !== noteId) return n;
@@ -1321,7 +1115,7 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
         })
       );
     },
-    [biometryLabel, canUseNoteLock, noteLockMethod, requestUpgrade, showToast]
+    [biometryLabel, noteLockMethod, showToast]
   );
 
   const addRecentSearch = useCallback((query: string) => {
@@ -1339,14 +1133,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
 
   const createNote = useCallback(
     (partial?: Partial<Note>): Note | null => {
-      const maxNotesLimit = appControlsConfig.freeLimits.maxActiveNotes;
-      if (!isPremium && activeNotes.length >= maxNotesLimit) {
-        requestUpgrade(
-          `You have reached the Free plan limit of ${maxNotesLimit} active notes. Upgrade to ${APP_CONFIG.premiumName} for unlimited notes.`
-        );
-        return null;
-      }
-
       const nowIso = new Date().toISOString();
       const fallbackFolderId =
         folders.find((f) => !f.isSystem && f.id !== CV_GENERATION_FOLDER_ID)?.id ||
@@ -1374,13 +1160,7 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
       setNotes((prev) => [newNote, ...prev]);
       return newNote;
     },
-    [
-      activeNotes.length,
-      appControlsConfig.freeLimits.maxActiveNotes,
-      folders,
-      isPremium,
-      requestUpgrade,
-    ]
+    [folders]
   );
 
   const updateNote = useCallback((id: string, patch: Partial<Note>) => {
@@ -1552,14 +1332,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
 
   const createFolder = useCallback(
     (name: string): Folder | null => {
-      const maxFoldersLimit = appControlsConfig.freeLimits.maxFolders;
-      const userFoldersCount = folders.filter((f) => !f.isSystem).length;
-      if (!isPremium && userFoldersCount >= maxFoldersLimit) {
-        requestUpgrade(
-          `Free plan supports up to ${maxFoldersLimit} folders. Upgrade to ${APP_CONFIG.premiumName} for unlimited folders.`
-        );
-        return null;
-      }
       const trimmed = name.trim() || 'Untitled Folder';
       const newFolder: Folder = {
         id: generateId('folder'),
@@ -1570,13 +1342,7 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
       showToast(`Folder "${trimmed}" created`);
       return newFolder;
     },
-    [
-      appControlsConfig.freeLimits.maxFolders,
-      folders,
-      isPremium,
-      requestUpgrade,
-      showToast,
-    ]
+    [showToast]
   );
 
   const renameFolder = useCallback(
@@ -1680,17 +1446,7 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     setTheme,
     noteFontSize,
     setNoteFontSize,
-    isPremium,
-    setIsPremium,
-    hasPaidSubscription,
-    isPreviewAvailable,
-    canViewSubscriptionPage,
-    previewConfig,
-    previewSyncState,
-    previewSyncError,
     isAdmin,
-    adminSaving,
-    updateAdminPreviewConfig,
     aboutConfig,
     aboutSyncError,
     aboutSaving,
@@ -1706,13 +1462,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     appControlsSyncError,
     appControlsSaving,
     updateAdminAppControlsConfig,
-    canUseNoteLock,
-    canCreateNote,
-    canCreateFolder,
-    maxImagesAllowed,
-    upgradePromptReason,
-    requestUpgrade,
-    dismissUpgradePrompt,
     notePin,
     setNotePin,
     noteLockMethod,
@@ -1730,10 +1479,9 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     account,
     authLoading,
     authError,
-    billingBusy,
     signInGoogleAccount,
     signOutGoogleAccount,
-    restorePurchase,
+    updateOfflineProfile,
     recentSearches,
     addRecentSearch,
     clearRecentSearches,

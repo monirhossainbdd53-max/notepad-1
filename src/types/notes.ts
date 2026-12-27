@@ -14,7 +14,6 @@ export type ScreenName =
   | 'settings'
   | 'appearance'
   | 'text-tools'
-  | 'premium'
   | 'help'
   | 'about'
   | 'admin'
@@ -45,12 +44,6 @@ export function normalizeNoteFontSize(value: unknown): NoteFontSize {
 export type NoteSortOption = 'updated' | 'title' | 'pinned';
 
 export type NoteLockMethod = 'pin' | 'fingerprint' | null;
-
-export const FREE_LIMITS = {
-  maxActiveNotes: 25,
-  maxFolders: 4,
-  maxImagesPerNote: 1,
-} as const;
 
 export interface Note {
   id: string;
@@ -129,8 +122,6 @@ export interface UserAccount {
   photoUrl?: string;
   emailVerified?: boolean;
   isGuest?: boolean;
-  lastTransactionId?: string;
-  premiumExpiresAt?: string;
 }
 
 export interface ToastMessage {
@@ -140,12 +131,6 @@ export interface ToastMessage {
   undoAction?: () => void;
 }
 
-export interface PreviewModeConfig {
-  enabled: boolean;
-  days: number;
-  updatedAt: string;
-  updatedBy?: string;
-}
 
 export interface SupportMessage {
   id: string;
@@ -220,7 +205,6 @@ export type TextToolId =
 
 export interface TextToolRule {
   enabled: boolean;
-  premium: boolean;
 }
 
 export interface TextToolsConfig {
@@ -229,13 +213,7 @@ export interface TextToolsConfig {
   updatedBy?: string;
 }
 
-export interface FreeLimitsConfig {
-  maxActiveNotes: number;
-  maxFolders: number;
-  maxImagesPerNote: number;
-}
-
-export type AnnouncementActionTarget = 'none' | 'premium' | 'about' | 'help';
+export type AnnouncementActionTarget = 'none' | 'about' | 'help';
 
 export interface AnnouncementBannerConfig {
   enabled: boolean;
@@ -246,27 +224,8 @@ export interface AnnouncementBannerConfig {
   updatedAt: string;
 }
 
-export interface PremiumFeatureFlags {
-  noteLock: boolean;
-  driveBackup: boolean;
-}
-
-export interface PremiumPricingConfig {
-  monthlyBdt: number;
-  monthlyUsdt: number;
-  yearlyBdt: number;
-  yearlyUsdt: number;
-}
-
-export interface PremiumControlsConfig {
-  features: PremiumFeatureFlags;
-  pricing: PremiumPricingConfig;
-}
-
 export interface AppControlsConfig {
-  freeLimits: FreeLimitsConfig;
   announcement: AnnouncementBannerConfig;
-  premiumControls: PremiumControlsConfig;
   updatedAt: string;
   updatedBy?: string;
 }

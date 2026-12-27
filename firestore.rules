@@ -23,7 +23,7 @@ service cloud.firestore {
     }
 
     // =========================================================
-    // 1. App Config (preview_mode, about_app, and any future config docs)
+    // 1. App Config (about_app, text_tools, app_controls, and future config docs)
     // =========================================================
     match /app_config/{docId} {
       allow read: if true;

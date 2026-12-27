@@ -3,6 +3,8 @@ import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { jsPDF } from 'jspdf';
 import { ensureDriveAccessToken, uploadFileToGoogleDrive } from './googleAuthDrive';
+import { emitPdfDownloadComplete, getDriveFallbackUrl } from './pdfDownloadService';
+import { notifyPdfDownloadComplete } from '../utils/notificationHelper';
 import { CvData } from '../types/notes';
 
 export const CV_DRAFT_STORAGE_KEY = 'notes_cv_generator_draft_v1';
@@ -996,11 +998,28 @@ export async function generateAndDownloadCvPdf(
   const pdfBytes = await renderCvToPdfBytes(data);
 
   if (options?.destination === 'drive') {
-    await uploadFileToGoogleDrive({
+    const uploaded = await uploadFileToGoogleDrive({
       fileName,
       mimeType: 'application/pdf',
       data: pdfBytes,
       folderName: 'Note',
+    });
+    const driveUrl = getDriveFallbackUrl(uploaded.webViewLink, uploaded.fileId);
+    emitPdfDownloadComplete({
+      id: `cv-pdf-${Date.now()}`,
+      fileName,
+      mode: 'drive',
+      mimeType: 'application/pdf',
+      sourceLabel: 'CV PDF',
+      bytes: pdfBytes,
+      driveUrl,
+      driveFileId: uploaded.fileId,
+    });
+    void notifyPdfDownloadComplete({
+      fileName,
+      mode: 'drive',
+      mimeType: 'application/pdf',
+      driveUrl,
     });
     return { fileName, mode: 'drive', savedToDocuments: false };
   }
@@ -1009,19 +1028,36 @@ export async function generateAndDownloadCvPdf(
     const base64Data = uint8ArrayToBase64(pdfBytes);
 
     let savedToDocuments = false;
+    let savedUri: string | undefined;
     try {
-      await Filesystem.writeFile({
+      const written = await Filesystem.writeFile({
         path: `Note/${fileName}`,
         data: base64Data,
         directory: Directory.Documents,
         recursive: true,
       });
       savedToDocuments = true;
+      savedUri = written.uri;
     } catch {
       // Cache + Share fallback across Android versions
     }
 
     if (savedToDocuments) {
+      emitPdfDownloadComplete({
+        id: `cv-pdf-${Date.now()}`,
+        fileName,
+        mode: 'saved',
+        mimeType: 'application/pdf',
+        sourceLabel: 'CV PDF',
+        bytes: pdfBytes,
+        fileUri: savedUri,
+      });
+      void notifyPdfDownloadComplete({
+        fileName,
+        mode: 'saved',
+        mimeType: 'application/pdf',
+        fileUri: savedUri,
+      });
       return { fileName, mode: 'saved', savedToDocuments: true };
     }
 
@@ -1038,6 +1074,22 @@ export async function generateAndDownloadCvPdf(
       dialogTitle: `Save ${fileName}`,
     });
 
+    emitPdfDownloadComplete({
+      id: `cv-pdf-${Date.now()}`,
+      fileName,
+      mode: 'shared',
+      mimeType: 'application/pdf',
+      sourceLabel: 'CV PDF',
+      bytes: pdfBytes,
+      fileUri: cached.uri,
+    });
+    void notifyPdfDownloadComplete({
+      fileName,
+      mode: 'shared',
+      mimeType: 'application/pdf',
+      fileUri: cached.uri,
+    });
+
     return { fileName, mode: 'shared', savedToDocuments: false };
   }
 
@@ -1051,6 +1103,14 @@ export async function generateAndDownloadCvPdf(
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  emitPdfDownloadComplete({
+    id: `cv-pdf-${Date.now()}`,
+    fileName,
+    mode: 'downloaded',
+    mimeType: 'application/pdf',
+    sourceLabel: 'CV PDF',
+    bytes: pdfBytes,
+  });
   return { fileName, mode: 'downloaded', savedToDocuments: false };
 }

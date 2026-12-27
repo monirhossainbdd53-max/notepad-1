@@ -4,7 +4,8 @@ import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 import { AppUpdateDialog } from './components/AppUpdateDialog';
-import { PinDialog, UpgradePromptDialog } from './components/PinDialog';
+import { PdfDownloadCompleteDialog } from './components/PdfDownloadCompleteDialog';
+import { PinDialog } from './components/PinDialog';
 import { NotesProvider, useNotes } from './context/NotesContext';
 import {
   AppUpdateInfo,
@@ -15,8 +16,16 @@ import {
   parsePushUpdateInfo,
   subscribeFirestoreAppUpdate,
 } from './services/appUpdateService';
+import {
+  PdfDownloadCompleteInfo,
+  openOrShareNativePdf,
+  subscribePdfDownloadComplete,
+} from './services/pdfDownloadService';
 import { initPushUpdateNotifications } from './services/pushNotificationService';
-import { APP_UPDATE_NOTIFICATION_ID } from './utils/notificationHelper';
+import {
+  APP_UPDATE_NOTIFICATION_ID,
+  PDF_DOWNLOAD_NOTIFICATION_TYPE,
+} from './utils/notificationHelper';
 import { SplashScreen } from './screens/SplashScreen';
 import { OnboardingScreen } from './screens/OnboardingScreen';
 import { NotesHomeScreen } from './screens/NotesHomeScreen';
@@ -31,7 +40,6 @@ import { TrashScreen } from './screens/TrashScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { AppearanceScreen } from './screens/AppearanceScreen';
 import { TextToolsScreen } from './screens/TextToolsScreen';
-import { PremiumScreen } from './screens/PremiumScreen';
 import { HelpSupportScreen } from './screens/HelpSupportScreen';
 import { AboutAppScreen } from './screens/AboutAppScreen';
 import { AdminPanelScreen } from './screens/AdminPanelScreen';
@@ -42,10 +50,6 @@ function ScreenRouter() {
     screen,
     toast,
     dismissToast,
-    upgradePromptReason,
-    dismissUpgradePrompt,
-    canViewSubscriptionPage,
-    navigate,
     notePin,
     pendingUnlock,
     confirmPendingUnlock,
@@ -53,6 +57,13 @@ function ScreenRouter() {
   } = useNotes();
 
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null);
+  const [pdfDownloadInfo, setPdfDownloadInfo] = useState<PdfDownloadCompleteInfo | null>(null);
+
+  useEffect(() => {
+    return subscribePdfDownloadComplete((info) => {
+      setPdfDownloadInfo(info);
+    });
+  }, []);
 
   useEffect(() => {
     const updateScrolled = (innerScrollTop = 0) => {
@@ -119,9 +130,45 @@ function ScreenRouter() {
     const notifListenerPromise = LocalNotifications.addListener(
       'localNotificationActionPerformed',
       (event) => {
+        const extra = event?.notification?.extra as
+          | {
+              type?: string;
+              fileName?: string;
+              fileUri?: string;
+              mimeType?: string;
+              driveUrl?: string;
+              mode?: 'drive' | 'saved' | 'shared' | 'downloaded';
+              noteCount?: number;
+            }
+          | undefined;
+
+        if (extra?.type === PDF_DOWNLOAD_NOTIFICATION_TYPE && extra.fileName) {
+          if (extra.driveUrl || extra.fileUri) {
+            void openOrShareNativePdf({
+              fileName: extra.fileName,
+              fileUri: extra.fileUri || undefined,
+              driveUrl: extra.driveUrl || undefined,
+            }).catch(() => {
+              // Ignore share sheet cancel or missing file
+            });
+          } else {
+            setPdfDownloadInfo({
+              id: `notif-${Date.now()}`,
+              fileName: extra.fileName,
+              mode: extra.mode || 'saved',
+              mimeType: extra.mimeType || 'application/pdf',
+              sourceLabel: 'PDF',
+              fileUri: extra.fileUri || undefined,
+              driveUrl: extra.driveUrl || undefined,
+              noteCount: extra.noteCount,
+            });
+          }
+          return;
+        }
+
         const isUpdateNotif =
           event?.notification?.id === APP_UPDATE_NOTIFICATION_ID ||
-          event?.notification?.extra?.type === 'app_update';
+          extra?.type === 'app_update';
         if (!isUpdateNotif) return;
 
         void checkForGitHubApkUpdate({ ignoreThrottle: true, respectDismissed: false }).then((fresh) => {
@@ -204,8 +251,6 @@ function ScreenRouter() {
         return <AppearanceScreen />;
       case 'text-tools':
         return <TextToolsScreen />;
-      case 'premium':
-        return canViewSubscriptionPage ? <PremiumScreen /> : <NotesHomeScreen />;
       case 'help':
         return <HelpSupportScreen />;
       case 'about':
@@ -222,14 +267,6 @@ function ScreenRouter() {
   return (
     <>
       {renderScreen()}
-
-      {canViewSubscriptionPage && (
-        <UpgradePromptDialog
-          reason={upgradePromptReason}
-          onUpgrade={() => navigate('premium')}
-          onClose={dismissUpgradePrompt}
-        />
-      )}
 
       <PinDialog
         open={Boolean(pendingUnlock)}
@@ -257,6 +294,11 @@ function ScreenRouter() {
           }}
         />
       )}
+
+      <PdfDownloadCompleteDialog
+        info={pdfDownloadInfo}
+        onClose={() => setPdfDownloadInfo(null)}
+      />
 
       {toast && (
         <div

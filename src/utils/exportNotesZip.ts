@@ -5,6 +5,8 @@ import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import { Folder, Note } from '../types/notes';
 import { ensureDriveAccessToken, uploadFileToGoogleDrive } from '../services/googleAuthDrive';
+import { emitPdfDownloadComplete, getDriveFallbackUrl } from '../services/pdfDownloadService';
+import { notifyPdfDownloadComplete } from './notificationHelper';
 import { extractNoteImages, formatFullDate, stripHtmlToText } from './noteHelpers';
 
 export type FileDownloadDestination = 'device' | 'drive';
@@ -670,35 +672,48 @@ async function deliverExportBytes(params: {
   title?: string;
   destination?: FileDownloadDestination;
   preferSilentDocuments?: boolean;
-}): Promise<{ mode: ExportResultMode; savedToDocuments: boolean }> {
+}): Promise<{
+  mode: ExportResultMode;
+  savedToDocuments: boolean;
+  fileUri?: string;
+  driveUrl?: string;
+  driveFileId?: string;
+}> {
   if (params.destination === 'drive') {
-    await uploadFileToGoogleDrive({
+    const uploaded = await uploadFileToGoogleDrive({
       fileName: params.fileName,
       mimeType: params.mimeType,
       data: params.bytes,
       folderName: 'Note',
     });
-    return { mode: 'drive', savedToDocuments: false };
+    return {
+      mode: 'drive',
+      savedToDocuments: false,
+      driveUrl: getDriveFallbackUrl(uploaded.webViewLink, uploaded.fileId),
+      driveFileId: uploaded.fileId,
+    };
   }
 
   if (Capacitor.isNativePlatform()) {
     const base64Data = uint8ArrayToBase64(params.bytes);
 
     let savedToDocuments = false;
+    let savedUri: string | undefined;
     try {
-      await Filesystem.writeFile({
+      const written = await Filesystem.writeFile({
         path: `Note/${params.fileName}`,
         data: base64Data,
         directory: Directory.Documents,
         recursive: true,
       });
       savedToDocuments = true;
+      savedUri = written.uri;
     } catch {
       // Cache + Share fallback if Documents write is unavailable
     }
 
     if (savedToDocuments) {
-      return { mode: 'saved', savedToDocuments: true };
+      return { mode: 'saved', savedToDocuments: true, fileUri: savedUri };
     }
 
     const cached = await Filesystem.writeFile({
@@ -714,7 +729,7 @@ async function deliverExportBytes(params: {
       dialogTitle: `Save ${params.fileName}`,
     });
 
-    return { mode: 'shared', savedToDocuments: false };
+    return { mode: 'shared', savedToDocuments: false, fileUri: cached.uri };
   }
 
   const copy = new Uint8Array(params.bytes.byteLength);
@@ -727,7 +742,7 @@ async function deliverExportBytes(params: {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   return { mode: 'downloaded', savedToDocuments: false };
 }
 
@@ -832,6 +847,27 @@ export async function exportNotesAsPdfZip(
     preferSilentDocuments: options?.preferSilentDocuments,
   });
 
+  emitPdfDownloadComplete({
+    id: `pdf-backup-${Date.now()}`,
+    fileName,
+    mode: delivery.mode,
+    mimeType: 'application/zip',
+    sourceLabel: 'PDF Backup',
+    bytes: zipBytes,
+    fileUri: delivery.fileUri,
+    driveUrl: delivery.driveUrl,
+    driveFileId: delivery.driveFileId,
+    noteCount: exportable.length,
+  });
+  void notifyPdfDownloadComplete({
+    fileName,
+    mode: delivery.mode,
+    mimeType: 'application/zip',
+    fileUri: delivery.fileUri,
+    driveUrl: delivery.driveUrl,
+    noteCount: exportable.length,
+  });
+
   return { count: exportable.length, fileName, mode: delivery.mode };
 }
 
@@ -854,6 +890,25 @@ export async function exportSingleNoteAsPdf(
     mimeType: 'application/pdf',
     title: note.title.trim() || 'Untitled Note',
     destination: options?.destination,
+  });
+
+  emitPdfDownloadComplete({
+    id: `note-pdf-${Date.now()}`,
+    fileName,
+    mode: delivery.mode,
+    mimeType: 'application/pdf',
+    sourceLabel: 'Note PDF',
+    bytes: pdfBytes,
+    fileUri: delivery.fileUri,
+    driveUrl: delivery.driveUrl,
+    driveFileId: delivery.driveFileId,
+  });
+  void notifyPdfDownloadComplete({
+    fileName,
+    mode: delivery.mode,
+    mimeType: 'application/pdf',
+    fileUri: delivery.fileUri,
+    driveUrl: delivery.driveUrl,
   });
 
   return { fileName, mode: delivery.mode, savedToDocuments: delivery.savedToDocuments };

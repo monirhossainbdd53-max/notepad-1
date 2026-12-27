@@ -61,7 +61,7 @@ export function createFeaturedStoryNote(folderId = DEFAULT_MY_NOTES_FOLDER_ID): 
 export const INITIAL_NOTES: Note[] = [createFeaturedStoryNote(DEFAULT_MY_NOTES_FOLDER_ID)];
 
 export const INITIAL_ACCOUNT: UserAccount = {
-  name: 'Guest Account',
+  name: 'Offline Profile',
   email: '',
   photoUrl: '',
   emailVerified: false,

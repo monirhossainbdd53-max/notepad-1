@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, Delete, Lock, X } from 'lucide-react';
-import { APP_CONFIG } from '../config/appConfig';
+import { Delete, Lock, X } from 'lucide-react';
 import { useBackHandler } from '../context/NotesContext';
 
 interface PinDialogProps {
@@ -177,56 +176,4 @@ export function PinDialog({
   );
 }
 
-interface UpgradePromptDialogProps {
-  reason: string | null;
-  onUpgrade: () => void;
-  onClose: () => void;
-}
 
-export function UpgradePromptDialog({ reason, onUpgrade, onClose }: UpgradePromptDialogProps) {
-  useBackHandler(Boolean(reason), onClose);
-  if (!reason) return null;
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-3xl bg-[var(--bg-card)] border border-[var(--divider)] p-6 text-center"
-      >
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-          <Crown className="h-6 w-6" strokeWidth={1.85} />
-        </div>
-
-        <h2 className="text-lg font-semibold text-[var(--text-primary)]">
-          Unlock with {APP_CONFIG.premiumName}
-        </h2>
-        <p className="mt-2 text-sm text-[var(--text-secondary)] leading-relaxed">{reason}</p>
-
-        <div className="mt-6 flex flex-col gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onUpgrade();
-            }}
-            className="min-h-[46px] w-full rounded-xl bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] px-4 text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] transition-opacity hover:opacity-90 cursor-pointer"
-          >
-            View Premium Plans
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[44px] w-full rounded-xl bg-[var(--bg-canvas)] px-4 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
-          >
-            Not Now
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}

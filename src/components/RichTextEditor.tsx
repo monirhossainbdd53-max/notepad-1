@@ -41,7 +41,6 @@ import {
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { SpeechRecognition as NativeSpeechRecognition } from '@capacitor-community/speech-recognition';
-import { APP_CONFIG } from '../config/appConfig';
 import { useBackHandler, useNotes } from '../context/NotesContext';
 import { AiEnhanceMode, AiEnhanceResult, enhanceNoteWithAi } from '../services/aiEnhanceService';
 import { scanTextFromImageFile } from '../services/ocrService';
@@ -380,9 +379,6 @@ export function RichTextEditor({
   headerOverlay = false,
 }: RichTextEditorProps) {
   const {
-    isPremium,
-    maxImagesAllowed,
-    requestUpgrade,
     showToast,
     textToolsConfig,
     selectedTextTools,
@@ -2916,15 +2912,6 @@ export function RichTextEditor({
   const handleOpenSketch = () => {
     saveSelection();
     setInsertMenuOpen(false);
-    const totalCount = getTotalImageCount();
-    if (!isPremium && totalCount >= maxImagesAllowed) {
-      requestUpgrade(
-        maxImagesAllowed <= 0
-          ? `Images & sketches require ${APP_CONFIG.premiumName}. Upgrade for unlimited media.`
-          : `Free plan allows ${maxImagesAllowed} ${maxImagesAllowed === 1 ? 'image or sketch' : 'images or sketches'} per note. Upgrade to ${APP_CONFIG.premiumName} for unlimited media.`
-      );
-      return;
-    }
     setSketchOpen(true);
   };
 
@@ -3136,12 +3123,9 @@ export function RichTextEditor({
 
     if (isNative) {
       if (isListening && !overrideLang) {
-        try {
-          await NativeSpeechRecognition.stop();
-        } catch {
-          // Ignore stop errors
-        }
+        void NativeSpeechRecognition.stop().catch(() => {});
         setIsListening(false);
+        setInterimTranscript('');
         return;
       }
 
@@ -3162,15 +3146,16 @@ export function RichTextEditor({
 
         saveSelection();
         setInsertMenuOpen(false);
+        setInterimTranscript('');
         setIsListening(true);
         const result = await NativeSpeechRecognition.start({
           language: activeLang,
           maxResults: 1,
-          prompt: activeLang === 'bn-BD' ? 'বাংলায় বলুন...' : 'Speak in English...',
           partialResults: false,
-          popup: true,
+          popup: false,
         });
         setIsListening(false);
+        setInterimTranscript('');
         const spoken = result?.matches?.[0]?.trim();
         if (spoken && editorRef.current) {
           restoreSavedRange();
@@ -3178,8 +3163,21 @@ export function RichTextEditor({
           saveSelection();
           emitChange();
         }
-      } catch {
+      } catch (err) {
         setIsListening(false);
+        setInterimTranscript('');
+        const rawMsg =
+          err instanceof Error ? err.message : typeof err === 'string' ? err : '';
+        const lower = rawMsg.toLowerCase();
+        if (lower.includes('network')) {
+          showToast('No internet connection for voice typing', 'danger');
+        } else if (lower.includes('permission')) {
+          showToast('Microphone permission denied', 'danger');
+        } else if (lower.includes('no speech') || lower.includes('no match')) {
+          showToast('Could not hear anything, try again');
+        } else if (rawMsg && !lower.includes('client side')) {
+          showToast(rawMsg, 'danger');
+        }
       }
       return;
     }
@@ -3201,23 +3199,36 @@ export function RichTextEditor({
   const handleSwitchVoiceLanguage = (nextLang: 'bn-BD' | 'en-US') => {
     setSpeechLang(nextLang);
     setInsertMenuOpen(false);
-    if (isListening) {
-      stopWebRecognition();
-      window.setTimeout(() => startWebRecognition(nextLang), 180);
-    } else {
+    if (!isListening) {
       showToast(`Voice language: ${nextLang === 'bn-BD' ? 'বাংলা' : 'English'}`);
+      return;
     }
+
+    let isNative = false;
+    try {
+      isNative = Capacitor.isNativePlatform();
+    } catch {
+      isNative = false;
+    }
+
+    if (isNative) {
+      void NativeSpeechRecognition.stop().catch(() => {});
+      setIsListening(false);
+      setInterimTranscript('');
+      window.setTimeout(() => {
+        void handleToggleVoice(nextLang);
+      }, 220);
+      return;
+    }
+
+    stopWebRecognition();
+    window.setTimeout(() => startWebRecognition(nextLang), 180);
   };
 
   const isToolEnabled = (id: TextToolId) => toolRules[id]?.enabled !== false;
-  const isToolPremium = (id: TextToolId) => Boolean(toolRules[id]?.premium);
 
-  const runToolAction = (id: TextToolId, upgradeTitle: string, action: () => void) => {
+  const runToolAction = (id: TextToolId, _label: string, action: () => void) => {
     if (!isToolEnabled(id)) return;
-    if (isToolPremium(id) && !isPremium) {
-      requestUpgrade(`${upgradeTitle} is part of ${APP_CONFIG.premiumName}.`);
-      return;
-    }
     action();
   };
 
@@ -3426,15 +3437,6 @@ export function RichTextEditor({
 
   const handleImageTrigger = (picker: 'gallery' | 'camera') => {
     saveSelection();
-    const totalCount = getTotalImageCount();
-    if (!isPremium && totalCount >= maxImagesAllowed) {
-      requestUpgrade(
-        maxImagesAllowed <= 0
-          ? `Adding images requires ${APP_CONFIG.premiumName}. Upgrade for unlimited images.`
-          : `Free plan allows ${maxImagesAllowed} ${maxImagesAllowed === 1 ? 'image' : 'images'} per note. Upgrade to ${APP_CONFIG.premiumName} for unlimited images.`
-      );
-      return;
-    }
     if (picker === 'gallery') {
       fileInputRef.current?.click();
     } else {
@@ -3444,19 +3446,9 @@ export function RichTextEditor({
 
   const handleFilesSelected = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const totalCount = getTotalImageCount();
-    const remainingSlots = isPremium ? files.length : Math.max(0, maxImagesAllowed - totalCount);
-    if (remainingSlots <= 0) {
-      requestUpgrade(
-        maxImagesAllowed <= 0
-          ? `Adding images requires ${APP_CONFIG.premiumName}. Upgrade for unlimited images.`
-          : `Free plan allows ${maxImagesAllowed} ${maxImagesAllowed === 1 ? 'image' : 'images'} per note. Upgrade to ${APP_CONFIG.premiumName} for unlimited images.`
-      );
-      return;
-    }
 
     const loaded: string[] = [];
-    for (const file of Array.from(files).slice(0, remainingSlots)) {
+    for (const file of Array.from(files)) {
       if (!file.type.startsWith('image/')) continue;
       try {
         const compressed = await readAndCompressImage(file);
@@ -3467,11 +3459,6 @@ export function RichTextEditor({
     }
     if (loaded.length > 0) {
       insertImageBlocksAtSavedRange(loaded);
-      if (!isPremium && files.length > remainingSlots) {
-        requestUpgrade(
-          `Only ${maxImagesAllowed} ${maxImagesAllowed === 1 ? 'image was' : 'images were'} attached on the Free plan. Upgrade for unlimited images.`
-        );
-      }
     }
   };
 
@@ -3488,18 +3475,8 @@ export function RichTextEditor({
     if (imageFiles.length > 0) {
       e.preventDefault();
       saveSelection();
-      const totalCount = getTotalImageCount();
-      if (!isPremium && totalCount >= maxImagesAllowed) {
-        requestUpgrade(
-          maxImagesAllowed <= 0
-            ? `Adding images requires ${APP_CONFIG.premiumName}. Upgrade for unlimited images.`
-            : `Free plan allows ${maxImagesAllowed} ${maxImagesAllowed === 1 ? 'image' : 'images'} per note. Upgrade to ${APP_CONFIG.premiumName} for unlimited images.`
-        );
-        return;
-      }
       const loaded: string[] = [];
-      const limit = isPremium ? imageFiles.length : Math.max(0, maxImagesAllowed - totalCount);
-      for (const file of imageFiles.slice(0, limit)) {
+      for (const file of imageFiles) {
         try {
           loaded.push(await readAndCompressImage(file));
         } catch {
@@ -3700,7 +3677,7 @@ export function RichTextEditor({
         ref={fileInputRef}
         type="file"
         accept="image/*"
-        multiple={isPremium}
+        multiple
         className="hidden"
         onChange={(e) => {
           handleFilesSelected(e.target.files);
@@ -4653,9 +4630,6 @@ export function RichTextEditor({
               isFreeTool('translate') ||
               isFreeTool('ai_enhance');
 
-            const premiumMenuTools = TEXT_TOOLS_CATALOG.filter(
-              (t) => isToolEnabled(t.id) && isToolPremium(t.id)
-            );
 
             const renderToolIcon = (id: TextToolId, inMenu = false) => {
               const cls = inMenu ? 'h-4 w-4 text-[var(--text-secondary)] shrink-0' : 'h-4 w-4';
@@ -4713,7 +4687,7 @@ export function RichTextEditor({
 
             const triggerMenuTool = (meta: TextToolMeta) => {
               setInsertMenuOpen(false);
-              runToolAction(meta.id, meta.upgradeTitle, () => {
+              runToolAction(meta.id, meta.label, () => {
                 switch (meta.id) {
                   case 'bold':
                     restoreSavedRange();

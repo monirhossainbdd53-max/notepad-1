@@ -16,7 +16,6 @@ import { LockMethodDialog } from '../components/LockMethodDialog';
 import { NavigationShell } from '../components/NavigationShell';
 import { PinDialog } from '../components/PinDialog';
 import { RichTextEditor } from '../components/RichTextEditor';
-import { APP_CONFIG } from '../config/appConfig';
 import { useNotes } from '../context/NotesContext';
 import { verifyBiometricIdentity } from '../utils/biometricHelper';
 import { extractNoteImages } from '../utils/noteHelpers';
@@ -42,8 +41,6 @@ export function NoteEditorScreen({ mode }: NoteEditorScreenProps) {
     enableFingerprintLock,
     unlockedNoteIds,
     biometryLabel,
-    canUseNoteLock,
-    requestUpgrade,
     moveNoteToFolder,
     archiveNote,
     deleteNote,
@@ -171,10 +168,6 @@ export function NoteEditorScreen({ mode }: NoteEditorScreenProps) {
 
   const handleToggleLock = () => {
     setMenuOpen(false);
-    if (!canUseNoteLock) {
-      requestUpgrade(`Secure Note Lock is a ${APP_CONFIG.premiumName} feature.`);
-      return;
-    }
     if (note.isLocked) {
       toggleLockNote(note.id);
       return;
@@ -327,9 +320,6 @@ export function NoteEditorScreen({ mode }: NoteEditorScreenProps) {
                       )}
                       {note.isLocked ? 'Remove Lock' : 'Lock Note'}
                     </span>
-                    {!canUseNoteLock && (
-                      <Lock className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-                    )}
                   </button>
 
                   <button

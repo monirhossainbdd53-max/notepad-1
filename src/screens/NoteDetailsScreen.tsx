@@ -22,7 +22,6 @@ import { ConfirmDialog, FolderPickerDialog, InfoSheetDialog } from '../component
 import { LockMethodDialog } from '../components/LockMethodDialog';
 import { NavigationShell } from '../components/NavigationShell';
 import { PinDialog } from '../components/PinDialog';
-import { APP_CONFIG } from '../config/appConfig';
 import { useBackHandler, useNotes } from '../context/NotesContext';
 import { EditorCursorTarget } from '../types/notes';
 import { exportSingleNoteAsPdf, exportSingleNoteAsText } from '../utils/exportNotesZip';
@@ -108,8 +107,6 @@ export function NoteDetailsScreen() {
     unlockedNoteIds,
     lockNoteSession,
     biometryLabel,
-    canUseNoteLock,
-    requestUpgrade,
     moveNoteToFolder,
     archiveNote,
     deleteNote,
@@ -286,10 +283,6 @@ export function NoteDetailsScreen() {
 
   const handleToggleLock = () => {
     setMenuOpen(false);
-    if (!canUseNoteLock) {
-      requestUpgrade(`Secure Note Lock is a ${APP_CONFIG.premiumName} feature.`);
-      return;
-    }
     if (note.isLocked) {
       toggleLockNote(note.id);
       return;
@@ -338,19 +331,10 @@ export function NoteDetailsScreen() {
     setExportError(null);
     setExportingPdf(true);
     try {
-      const result = await exportSingleNoteAsPdf(note, folder?.name || 'Notes', {
+      await exportSingleNoteAsPdf(note, folder?.name || 'Notes', {
         destination: isGuest ? 'device' : 'drive',
       });
       setShareOpen(false);
-      if (result.mode === 'drive') {
-        showToast(`Saved ${result.fileName} to Google Drive`);
-      } else if (result.mode === 'saved') {
-        showToast(`Saved ${result.fileName} to Documents/Note`);
-      } else if (result.mode === 'shared') {
-        showToast(`Ready to save ${result.fileName}`);
-      } else {
-        showToast(`Downloaded ${result.fileName}`);
-      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Could not export PDF';
       setExportError(msg);
@@ -516,9 +500,6 @@ export function NoteDetailsScreen() {
                       )}
                       {note.isLocked ? 'Remove Lock' : 'Lock Note'}
                     </span>
-                    {!canUseNoteLock && (
-                      <Lock className="h-3.5 w-3.5 text-[var(--accent-primary)]" />
-                    )}
                   </button>
 
                   <button

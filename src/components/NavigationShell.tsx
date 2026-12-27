@@ -1,7 +1,7 @@
 import React from 'react';
+import { Capacitor } from '@capacitor/core';
 import {
   Archive,
-  Crown,
   FileText,
   Plus,
   Search,
@@ -14,6 +14,16 @@ import { useNotes } from '../context/NotesContext';
 import { CV_GENERATION_FOLDER_ID } from '../data/initialData';
 import { ScreenName } from '../types/notes';
 import { FloatingBottomNav } from './FloatingBottomNav';
+import { WebGlassBackButton } from './WebGlassBackButton';
+
+const HEADERLESS_BACK_SCREENS = new Set<ScreenName>([
+  'about',
+  'archive',
+  'trash',
+  'appearance',
+  'text-tools',
+  'help',
+]);
 
 interface NavigationShellProps {
   children: React.ReactNode;
@@ -37,16 +47,16 @@ export function NavigationShell({
   const {
     screen,
     navigate,
+    goBack,
     activeNotes,
     favoriteNotes,
     archivedNotes,
     trashedNotes,
     createNote,
-    isPremium,
-    canViewSubscriptionPage,
-    appControlsConfig,
   } = useNotes();
 
+  const isWeb = !Capacitor.isNativePlatform();
+  const showWebGlassBack = isWeb && HEADERLESS_BACK_SCREENS.has(screen);
   const isCvTarget = fabFolderId === CV_GENERATION_FOLDER_ID;
 
   const handleNewNote = () => {
@@ -85,7 +95,6 @@ export function NavigationShell({
         screen === 'settings' ||
         screen === 'appearance' ||
         screen === 'text-tools' ||
-        screen === 'premium' ||
         screen === 'help' ||
         screen === 'about'
       );
@@ -179,40 +188,18 @@ export function NavigationShell({
         </nav>
 
         <div className="pt-4 mt-4 border-t border-[var(--divider)] space-y-1">
-          {canViewSubscriptionPage && (
-            <button
-              type="button"
-              onClick={() => navigate('premium')}
-              className={`flex w-full min-h-[40px] items-center justify-between rounded-xl px-3 text-sm font-medium transition-colors cursor-pointer ${
-                screen === 'premium'
-                  ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
-                  : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <span className="flex items-center gap-2.5">
-                <Crown className="h-4 w-4 text-[var(--accent-primary)]" strokeWidth={1.9} />
-                <span>{isPremium ? 'Premium Active' : 'Upgrade'}</span>
-              </span>
-              {!isPremium && (
-                <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-                  {activeNotes.length}/{appControlsConfig.freeLimits.maxActiveNotes}
-                </span>
-              )}
-            </button>
-          )}
-
           <button
             type="button"
             onClick={() => navigate('settings')}
             className={`flex w-full min-h-[40px] items-center gap-2.5 rounded-xl px-3 text-sm font-medium transition-colors cursor-pointer ${
-              isTabActive('settings') && screen !== 'premium'
+              isTabActive('settings')
                 ? 'bg-[var(--accent-soft)] text-[var(--text-primary)]'
                 : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]'
             }`}
           >
             <Settings
               className={`h-4 w-4 ${
-                isTabActive('settings') && screen !== 'premium' ? 'text-[var(--accent-primary)]' : ''
+                isTabActive('settings') ? 'text-[var(--accent-primary)]' : ''
               }`}
               strokeWidth={1.8}
             />
@@ -223,6 +210,7 @@ export function NavigationShell({
 
       {/* Main Content Area */}
       <main className="flex-1 lg:pl-64 min-w-0">
+        {showWebGlassBack && <WebGlassBackButton onClick={goBack} />}
         <div
           className={`mx-auto w-full max-w-4xl ${
             noPaddingBottom ? 'pb-0' : showMobileTabs ? 'pb-28 lg:pb-12' : 'pb-8'

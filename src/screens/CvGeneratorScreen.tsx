@@ -48,7 +48,7 @@ function getTodayFormatted(): string {
 }
 
 export function CvGeneratorScreen() {
-  const { account, goBack, showToast, activeNotes, canCreateNote, createNote, updateNote } =
+  const { account, goBack, showToast, activeNotes, createNote, updateNote } =
     useNotes();
   const isGuest = account.isGuest !== false;
 
@@ -218,7 +218,7 @@ export function CvGeneratorScreen() {
 
       if (existingCvNote) {
         updateNote(existingCvNote.id, { title: noteTitle, content: noteContent });
-      } else if (canCreateNote) {
+      } else {
         createNote({
           title: noteTitle,
           content: noteContent,
@@ -226,18 +226,9 @@ export function CvGeneratorScreen() {
         });
       }
 
-      const result = await generateAndDownloadCvPdf(cv, {
+      await generateAndDownloadCvPdf(cv, {
         destination: isGuest ? 'device' : 'drive',
       });
-      if (result.mode === 'drive') {
-        showToast(`Saved ${result.fileName} to Google Drive`);
-      } else if (result.mode === 'saved') {
-        showToast(`Saved ${result.fileName} to Documents/Note`);
-      } else if (result.mode === 'shared') {
-        showToast(`Ready to save ${result.fileName}`);
-      } else {
-        showToast(`Downloaded ${result.fileName}`);
-      }
     } catch (err) {
       showToast(
         err instanceof Error ? err.message : 'Could not generate CV PDF. Please try again.',

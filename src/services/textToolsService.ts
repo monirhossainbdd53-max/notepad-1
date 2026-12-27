@@ -8,34 +8,32 @@ const TEXT_TOOLS_CACHE_KEY = 'notes_text_tools_config_cache_v1';
 export interface TextToolMeta {
   id: TextToolId;
   label: string;
-  upgradeTitle: string;
   defaultEnabled: boolean;
-  defaultPremium: boolean;
 }
 
 export const TEXT_TOOLS_CATALOG: TextToolMeta[] = [
-  { id: 'bold', label: 'Bold', upgradeTitle: 'Bold formatting', defaultEnabled: true, defaultPremium: false },
-  { id: 'italic', label: 'Italic', upgradeTitle: 'Italic formatting', defaultEnabled: true, defaultPremium: false },
-  { id: 'underline', label: 'Underline', upgradeTitle: 'Underline formatting', defaultEnabled: true, defaultPremium: false },
-  { id: 'strikethrough', label: 'Strikethrough', upgradeTitle: 'Strikethrough formatting', defaultEnabled: true, defaultPremium: false },
-  { id: 'highlight', label: 'Highlight', upgradeTitle: 'Text highlight', defaultEnabled: true, defaultPremium: false },
-  { id: 'text_color', label: 'Text Color', upgradeTitle: 'Text color', defaultEnabled: true, defaultPremium: false },
-  { id: 'bullet_list', label: 'Bullet List', upgradeTitle: 'Bullet lists', defaultEnabled: true, defaultPremium: false },
-  { id: 'text_size', label: 'Text Size', upgradeTitle: 'Text resizing', defaultEnabled: true, defaultPremium: false },
-  { id: 'simple_table', label: 'Simple Table', upgradeTitle: 'Simple tables', defaultEnabled: true, defaultPremium: false },
-  { id: 'insert_link', label: 'Insert Link', upgradeTitle: 'Link insertion', defaultEnabled: true, defaultPremium: false },
-  { id: 'divider', label: 'Divider Line', upgradeTitle: 'Divider lines', defaultEnabled: true, defaultPremium: false },
-  { id: 'quick_sketch', label: 'Quick Sketch', upgradeTitle: 'Quick Sketch', defaultEnabled: true, defaultPremium: false },
-  { id: 'add_image', label: 'Add Image', upgradeTitle: 'Gallery images', defaultEnabled: true, defaultPremium: false },
-  { id: 'take_photo', label: 'Take Photo', upgradeTitle: 'Camera photos', defaultEnabled: true, defaultPremium: false },
-  { id: 'voice_typing', label: 'Voice Typing', upgradeTitle: 'Voice typing', defaultEnabled: true, defaultPremium: false },
-  { id: 'translate', label: 'Translate', upgradeTitle: 'Text translation', defaultEnabled: true, defaultPremium: false },
-  { id: 'quote', label: 'Quote', upgradeTitle: 'Quote blocks', defaultEnabled: true, defaultPremium: true },
-  { id: 'numbered_list', label: 'Numbered List', upgradeTitle: 'Numbered lists', defaultEnabled: true, defaultPremium: true },
-  { id: 'checklist', label: 'Checklist', upgradeTitle: 'Interactive checklists', defaultEnabled: true, defaultPremium: true },
-  { id: 'code_block', label: 'Code Block', upgradeTitle: 'Code blocks', defaultEnabled: true, defaultPremium: true },
-  { id: 'ocr_scan', label: 'Scan Text (OCR)', upgradeTitle: 'Image to Text (OCR)', defaultEnabled: true, defaultPremium: true },
-  { id: 'ai_enhance', label: 'AI Enhance', upgradeTitle: 'AI Enhance', defaultEnabled: true, defaultPremium: false },
+  { id: 'bold', label: 'Bold', defaultEnabled: true },
+  { id: 'italic', label: 'Italic', defaultEnabled: true },
+  { id: 'underline', label: 'Underline', defaultEnabled: true },
+  { id: 'strikethrough', label: 'Strikethrough', defaultEnabled: true },
+  { id: 'highlight', label: 'Highlight', defaultEnabled: true },
+  { id: 'text_color', label: 'Text Color', defaultEnabled: true },
+  { id: 'bullet_list', label: 'Bullet List', defaultEnabled: true },
+  { id: 'text_size', label: 'Text Size', defaultEnabled: true },
+  { id: 'simple_table', label: 'Simple Table', defaultEnabled: true },
+  { id: 'insert_link', label: 'Insert Link', defaultEnabled: true },
+  { id: 'divider', label: 'Divider Line', defaultEnabled: true },
+  { id: 'quick_sketch', label: 'Quick Sketch', defaultEnabled: true },
+  { id: 'add_image', label: 'Add Image', defaultEnabled: true },
+  { id: 'take_photo', label: 'Take Photo', defaultEnabled: true },
+  { id: 'voice_typing', label: 'Voice Typing', defaultEnabled: true },
+  { id: 'translate', label: 'Translate', defaultEnabled: true },
+  { id: 'quote', label: 'Quote', defaultEnabled: true },
+  { id: 'numbered_list', label: 'Numbered List', defaultEnabled: true },
+  { id: 'checklist', label: 'Checklist', defaultEnabled: true },
+  { id: 'code_block', label: 'Code Block', defaultEnabled: true },
+  { id: 'ocr_scan', label: 'Scan Text (OCR)', defaultEnabled: true },
+  { id: 'ai_enhance', label: 'AI Enhance', defaultEnabled: true },
 ];
 
 export function buildDefaultToolsMap(): Record<TextToolId, TextToolRule> {
@@ -43,7 +41,6 @@ export function buildDefaultToolsMap(): Record<TextToolId, TextToolRule> {
   for (const item of TEXT_TOOLS_CATALOG) {
     map[item.id] = {
       enabled: item.defaultEnabled,
-      premium: item.defaultPremium,
     };
   }
   return map;
@@ -68,10 +65,6 @@ export function normalizeTextToolsConfig(
         typeof candidate?.enabled === 'boolean'
           ? candidate.enabled
           : defaults[item.id].enabled,
-      premium:
-        typeof candidate?.premium === 'boolean'
-          ? candidate.premium
-          : defaults[item.id].premium,
     };
   }
 
@@ -234,4 +227,3 @@ export function saveSelectedTextTools(tools: TextToolId[]): void {
     // Ignore storage quota errors
   }
 }
-

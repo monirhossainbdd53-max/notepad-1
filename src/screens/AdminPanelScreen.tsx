@@ -5,9 +5,6 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Clock,
-  Crown,
-  Gauge,
   ImagePlus,
   LayoutDashboard,
   Loader2,
@@ -32,7 +29,6 @@ import {
   compressTeamPhotoFile,
   SOCIAL_PLATFORM_OPTIONS,
 } from '../services/aboutAppService';
-import { DEFAULT_APP_CONTROLS_CONFIG } from '../services/appControlsService';
 import {
   buildSupportReplyMailto,
   replyToSupportMessage,
@@ -46,7 +42,6 @@ import {
   AboutSocialLink,
   AboutTeamMember,
   AnnouncementActionTarget,
-  PremiumFeatureFlags,
   SocialPlatformId,
   SupportMessage,
   TextToolId,
@@ -56,11 +51,8 @@ import { formatFullDate, generateId } from '../utils/noteHelpers';
 
 type AdminModule =
   | 'overview'
-  | 'preview-timer'
   | 'text-tools'
-  | 'free-limits'
   | 'announcement'
-  | 'premium-controls'
   | 'support'
   | 'about';
 type SupportFilter = 'all' | 'open' | 'replied';
@@ -69,11 +61,6 @@ export function AdminPanelScreen() {
   const {
     account,
     isAdmin,
-    previewConfig,
-    previewSyncState,
-    previewSyncError,
-    adminSaving,
-    updateAdminPreviewConfig,
     aboutConfig,
     aboutSyncError,
     aboutSaving,
@@ -93,9 +80,6 @@ export function AdminPanelScreen() {
   const [activeModule, setActiveModule] = useState<AdminModule>('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  const [enabled, setEnabled] = useState<boolean>(previewConfig.enabled);
-  const [trialDaysDraft, setTrialDaysDraft] = useState<string>(String(previewConfig.days));
-
   const [ceoDraft, setCeoDraft] = useState<AboutTeamMember | null>(aboutConfig.ceo);
   const [teamDraft, setTeamDraft] = useState<AboutTeamMember[]>(aboutConfig.team);
   const [socialsDraft, setSocialsDraft] = useState<AboutSocialLink[]>(aboutConfig.socials);
@@ -107,23 +91,10 @@ export function AdminPanelScreen() {
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replyingId, setReplyingId] = useState<string | null>(null);
   const [aboutJustSaved, setAboutJustSaved] = useState(false);
-  const [previewJustSaved, setPreviewJustSaved] = useState(false);
   const [toolsDraft, setToolsDraft] = useState<Record<TextToolId, TextToolRule>>(
     textToolsConfig.tools
   );
   const [toolsJustSaved, setToolsJustSaved] = useState(false);
-
-  // Free Limits drafts
-  const [maxNotesDraft, setMaxNotesDraft] = useState<string>(
-    String(appControlsConfig.freeLimits.maxActiveNotes)
-  );
-  const [maxFoldersDraft, setMaxFoldersDraft] = useState<string>(
-    String(appControlsConfig.freeLimits.maxFolders)
-  );
-  const [maxImagesDraft, setMaxImagesDraft] = useState<string>(
-    String(appControlsConfig.freeLimits.maxImagesPerNote)
-  );
-  const [limitsJustSaved, setLimitsJustSaved] = useState(false);
 
   // Announcement Banner drafts
   const [annEnabled, setAnnEnabled] = useState<boolean>(
@@ -143,30 +114,7 @@ export function AdminPanelScreen() {
   );
   const [annJustSaved, setAnnJustSaved] = useState(false);
 
-  // Premium Feature & Pricing drafts
-  const [premFeaturesDraft, setPremFeaturesDraft] = useState<PremiumFeatureFlags>(
-    appControlsConfig.premiumControls.features
-  );
-  const [monthlyBdtDraft, setMonthlyBdtDraft] = useState<string>(
-    String(appControlsConfig.premiumControls.pricing.monthlyBdt)
-  );
-  const [monthlyUsdtDraft, setMonthlyUsdtDraft] = useState<string>(
-    String(appControlsConfig.premiumControls.pricing.monthlyUsdt)
-  );
-  const [yearlyBdtDraft, setYearlyBdtDraft] = useState<string>(
-    String(appControlsConfig.premiumControls.pricing.yearlyBdt)
-  );
-  const [yearlyUsdtDraft, setYearlyUsdtDraft] = useState<string>(
-    String(appControlsConfig.premiumControls.pricing.yearlyUsdt)
-  );
-  const [premJustSaved, setPremJustSaved] = useState(false);
-
   useBackHandler(mobileNavOpen, () => setMobileNavOpen(false));
-
-  useEffect(() => {
-    setEnabled(previewConfig.enabled);
-    setTrialDaysDraft(String(previewConfig.days));
-  }, [previewConfig]);
 
   useEffect(() => {
     setCeoDraft(aboutConfig.ceo);
@@ -179,19 +127,11 @@ export function AdminPanelScreen() {
   }, [textToolsConfig]);
 
   useEffect(() => {
-    setMaxNotesDraft(String(appControlsConfig.freeLimits.maxActiveNotes));
-    setMaxFoldersDraft(String(appControlsConfig.freeLimits.maxFolders));
-    setMaxImagesDraft(String(appControlsConfig.freeLimits.maxImagesPerNote));
     setAnnEnabled(appControlsConfig.announcement.enabled);
     setAnnTitle(appControlsConfig.announcement.title);
     setAnnMessage(appControlsConfig.announcement.message);
     setAnnActionLabel(appControlsConfig.announcement.actionLabel);
     setAnnActionTarget(appControlsConfig.announcement.actionTarget);
-    setPremFeaturesDraft(appControlsConfig.premiumControls.features);
-    setMonthlyBdtDraft(String(appControlsConfig.premiumControls.pricing.monthlyBdt));
-    setMonthlyUsdtDraft(String(appControlsConfig.premiumControls.pricing.monthlyUsdt));
-    setYearlyBdtDraft(String(appControlsConfig.premiumControls.pricing.yearlyBdt));
-    setYearlyUsdtDraft(String(appControlsConfig.premiumControls.pricing.yearlyUsdt));
   }, [appControlsConfig]);
 
   useEffect(() => {
@@ -225,20 +165,17 @@ export function AdminPanelScreen() {
   }, [supportFilter, supportTickets]);
 
   const toolCounts = useMemo(() => {
-    let free = 0;
-    let premium = 0;
+    let active = 0;
     let hidden = 0;
     for (const item of TEXT_TOOLS_CATALOG) {
       const rule = toolsDraft[item.id];
       if (!rule?.enabled) {
         hidden += 1;
-      } else if (rule.premium) {
-        premium += 1;
       } else {
-        free += 1;
+        active += 1;
       }
     }
-    return { free, premium, hidden };
+    return { active, hidden };
   }, [toolsDraft]);
 
   if (!isAdmin) {
@@ -277,12 +214,7 @@ export function AdminPanelScreen() {
     },
     {
       groupLabel: 'App Controls',
-      items: [
-        { id: 'preview-timer', label: 'Preview Timer', icon: Clock },
-        { id: 'free-limits', label: 'Free Limits', icon: Gauge },
-        { id: 'premium-controls', label: 'Plans & Pricing', icon: Crown },
-        { id: 'text-tools', label: 'Text Tools', icon: SlidersHorizontal },
-      ],
+      items: [{ id: 'text-tools', label: 'Text Tools', icon: SlidersHorizontal }],
     },
     {
       groupLabel: 'Content & Support',
@@ -298,26 +230,6 @@ export function AdminPanelScreen() {
       ],
     },
   ];
-
-  const savedTrialDays = Math.max(0, Math.floor(previewConfig.days || 0));
-
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPreviewJustSaved(false);
-    const parsedDays = Math.max(0, Math.min(3650, Math.floor(Number(trialDaysDraft || '0'))));
-    if (enabled && (!Number.isFinite(parsedDays) || parsedDays < 1)) {
-      showToast('Enter at least 1 day for Trial Duration', 'danger');
-      return;
-    }
-    const ok = await updateAdminPreviewConfig({
-      enabled,
-      days: Number.isFinite(parsedDays) ? parsedDays : 0,
-    });
-    if (ok) {
-      setPreviewJustSaved(true);
-      setTimeout(() => setPreviewJustSaved(false), 4000);
-    }
-  };
 
   const handleSendReply = async (ticket: SupportMessage) => {
     const draft = (replyDrafts[ticket.id] || '').trim();
@@ -431,49 +343,10 @@ export function AdminPanelScreen() {
     }
   };
 
-  const handleSaveFreeLimits = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLimitsJustSaved(false);
-    const parseIntBounded = (raw: string, min: number, max: number, fallback: number) => {
-      const n = Number(raw);
-      if (!Number.isFinite(n)) return fallback;
-      return Math.min(max, Math.max(min, Math.floor(n)));
-    };
-    const ok = await updateAdminAppControlsConfig({
-      freeLimits: {
-        maxActiveNotes: parseIntBounded(
-          maxNotesDraft,
-          1,
-          10000,
-          DEFAULT_APP_CONTROLS_CONFIG.freeLimits.maxActiveNotes
-        ),
-        maxFolders: parseIntBounded(
-          maxFoldersDraft,
-          1,
-          500,
-          DEFAULT_APP_CONTROLS_CONFIG.freeLimits.maxFolders
-        ),
-        maxImagesPerNote: parseIntBounded(
-          maxImagesDraft,
-          0,
-          100,
-          DEFAULT_APP_CONTROLS_CONFIG.freeLimits.maxImagesPerNote
-        ),
-      },
-      announcement: appControlsConfig.announcement,
-      premiumControls: appControlsConfig.premiumControls,
-    });
-    if (ok) {
-      setLimitsJustSaved(true);
-      setTimeout(() => setLimitsJustSaved(false), 4000);
-    }
-  };
-
   const handleSaveAnnouncement = async (e: React.FormEvent) => {
     e.preventDefault();
     setAnnJustSaved(false);
     const ok = await updateAdminAppControlsConfig({
-      freeLimits: appControlsConfig.freeLimits,
       announcement: {
         enabled: annEnabled,
         title: annTitle.trim(),
@@ -482,64 +355,10 @@ export function AdminPanelScreen() {
         actionTarget: annActionTarget,
         updatedAt: new Date().toISOString(),
       },
-      premiumControls: appControlsConfig.premiumControls,
     });
     if (ok) {
       setAnnJustSaved(true);
       setTimeout(() => setAnnJustSaved(false), 4000);
-    }
-  };
-
-  const handleSavePremiumControls = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPremJustSaved(false);
-    const parsePrice = (raw: string, min: number, max: number, fallback: number, decimals: number) => {
-      const n = Number(raw);
-      if (!Number.isFinite(n) || n < min) return fallback;
-      const clamped = Math.min(max, n);
-      const factor = Math.pow(10, decimals);
-      return Math.round(clamped * factor) / factor;
-    };
-    const ok = await updateAdminAppControlsConfig({
-      freeLimits: appControlsConfig.freeLimits,
-      announcement: appControlsConfig.announcement,
-      premiumControls: {
-        features: premFeaturesDraft,
-        pricing: {
-          monthlyBdt: parsePrice(
-            monthlyBdtDraft,
-            1,
-            1000000,
-            DEFAULT_APP_CONTROLS_CONFIG.premiumControls.pricing.monthlyBdt,
-            0
-          ),
-          monthlyUsdt: parsePrice(
-            monthlyUsdtDraft,
-            0.1,
-            100000,
-            DEFAULT_APP_CONTROLS_CONFIG.premiumControls.pricing.monthlyUsdt,
-            2
-          ),
-          yearlyBdt: parsePrice(
-            yearlyBdtDraft,
-            1,
-            10000000,
-            DEFAULT_APP_CONTROLS_CONFIG.premiumControls.pricing.yearlyBdt,
-            0
-          ),
-          yearlyUsdt: parsePrice(
-            yearlyUsdtDraft,
-            0.1,
-            1000000,
-            DEFAULT_APP_CONTROLS_CONFIG.premiumControls.pricing.yearlyUsdt,
-            2
-          ),
-        },
-      },
-    });
-    if (ok) {
-      setPremJustSaved(true);
-      setTimeout(() => setPremJustSaved(false), 4000);
     }
   };
 
@@ -548,17 +367,11 @@ export function AdminPanelScreen() {
       ? 'Overview'
       : activeModule === 'text-tools'
       ? 'Text Tools'
-      : activeModule === 'free-limits'
-      ? 'Free Limits'
       : activeModule === 'announcement'
       ? 'Notice Banner'
-      : activeModule === 'premium-controls'
-      ? 'Plans & Pricing'
       : activeModule === 'support'
       ? 'Support Messages'
-      : activeModule === 'about'
-      ? 'About App'
-      : 'Preview Timer';
+      : 'About App';
 
   const selectModule = (id: AdminModule) => {
     setActiveModule(id);
@@ -603,11 +416,6 @@ export function AdminPanelScreen() {
       ))}
     </nav>
   );
-
-  const premiumFeatureSummary = [
-    appControlsConfig.premiumControls.features.noteLock ? 'Lock: Premium' : 'Lock: Free',
-    appControlsConfig.premiumControls.features.driveBackup ? 'Drive: Premium' : 'Drive: Free',
-  ].join(' · ');
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex">
@@ -751,52 +559,6 @@ export function AdminPanelScreen() {
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="text-xs font-medium text-[var(--text-secondary)]">
-                        Preview Timer
-                      </p>
-                      <p className="mt-1 text-xl font-bold tracking-tight tabular-nums">
-                        {!previewConfig.enabled || savedTrialDays <= 0
-                          ? 'Off'
-                          : `${savedTrialDays} ${savedTrialDays === 1 ? 'Day' : 'Days'}`}
-                      </p>
-                      <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                        {previewConfig.enabled && savedTrialDays > 0 ? (
-                          `New installs get ${savedTrialDays} ${
-                            savedTrialDays === 1 ? 'day' : 'days'
-                          } free`
-                        ) : (
-                          <>
-                            Sync:{' '}
-                            <span className="capitalize font-medium text-[var(--text-primary)]">
-                              {previewSyncState}
-                            </span>
-                            {previewConfig.updatedAt && ` · ${formatFullDate(previewConfig.updatedAt)}`}
-                          </>
-                        )}
-                      </p>
-                    </div>
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                      <Clock className="h-5 w-5" strokeWidth={1.85} />
-                    </div>
-                  </div>
-                  {previewSyncError && (
-                    <p className="text-xs text-[#E45B5B]">{previewSyncError}</p>
-                  )}
-                  <div className="pt-3 border-t border-[var(--divider)] flex items-center justify-between gap-3">
-                    <span className="text-xs text-[var(--text-secondary)]">New install free trial</span>
-                    <button
-                      type="button"
-                      onClick={() => selectModule('preview-timer')}
-                      className="min-h-[36px] rounded-xl bg-[var(--bg-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:opacity-85 whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      Configure
-                    </button>
-                  </div>
-                </section>
-
-                <section className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 flex flex-col justify-between gap-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-xs font-medium text-[var(--text-secondary)]">
                         Support Inbox
                       </p>
                       <p className="mt-1 text-xl font-bold tracking-tight tabular-nums">
@@ -826,29 +588,27 @@ export function AdminPanelScreen() {
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <p className="text-xs font-medium text-[var(--text-secondary)]">
-                        Free Plan Limits
+                        Editor Text Tools
                       </p>
                       <p className="mt-1 text-xl font-bold tracking-tight tabular-nums">
-                        {appControlsConfig.freeLimits.maxActiveNotes} notes ·{' '}
-                        {appControlsConfig.freeLimits.maxFolders} folders ·{' '}
-                        {appControlsConfig.freeLimits.maxImagesPerNote} img
+                        {toolCounts.active} active · {toolCounts.hidden} off
                       </p>
                       <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                        Active quota for Free users
+                        Control toolbar & menu tools
                       </p>
                     </div>
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                      <Gauge className="h-5 w-5" strokeWidth={1.85} />
+                      <SlidersHorizontal className="h-5 w-5" strokeWidth={1.85} />
                     </div>
                   </div>
                   <div className="pt-3 border-t border-[var(--divider)] flex items-center justify-between gap-3">
-                    <span className="text-xs text-[var(--text-secondary)]">Notes, folders & image cap</span>
+                    <span className="text-xs text-[var(--text-secondary)]">Show or hide editor tools</span>
                     <button
                       type="button"
-                      onClick={() => selectModule('free-limits')}
+                      onClick={() => selectModule('text-tools')}
                       className="min-h-[36px] rounded-xl bg-[var(--bg-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:opacity-85 whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      Edit Limits
+                      Manage
                     </button>
                   </div>
                 </section>
@@ -857,201 +617,63 @@ export function AdminPanelScreen() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-xs font-medium text-[var(--text-secondary)]">
-                        Plans & Pricing
+                        Notice Banner
                       </p>
-                      <p className="mt-1 text-xl font-bold tracking-tight tabular-nums">
-                        ৳{appControlsConfig.premiumControls.pricing.monthlyBdt}/mo · ৳
-                        {appControlsConfig.premiumControls.pricing.yearlyBdt}/yr
+                      <p className="mt-1 text-xl font-bold tracking-tight truncate">
+                        {appControlsConfig.announcement.enabled ? 'Active' : 'Hidden'}
                       </p>
                       <p className="mt-1 text-xs text-[var(--text-secondary)] truncate">
-                        {premiumFeatureSummary}
+                        {appControlsConfig.announcement.enabled
+                          ? appControlsConfig.announcement.title || 'Shown on Home Screen'
+                          : 'No banner displayed'}
                       </p>
                     </div>
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                      <Crown className="h-5 w-5" strokeWidth={1.85} />
+                      <Megaphone className="h-5 w-5" strokeWidth={1.85} />
                     </div>
                   </div>
                   <div className="pt-3 border-t border-[var(--divider)] flex items-center justify-between gap-3">
-                    <span className="text-xs text-[var(--text-secondary)]">Feature access & prices</span>
+                    <span className="text-xs text-[var(--text-secondary)]">Home screen announcement</span>
                     <button
                       type="button"
-                      onClick={() => selectModule('premium-controls')}
+                      onClick={() => selectModule('announcement')}
                       className="min-h-[36px] rounded-xl bg-[var(--bg-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:opacity-85 whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      Manage
+                      Configure
+                    </button>
+                  </div>
+                </section>
+
+                <section className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 flex flex-col justify-between gap-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-[var(--text-secondary)]">
+                        About App
+                      </p>
+                      <p className="mt-1 text-xl font-bold tracking-tight tabular-nums">
+                        {aboutConfig.team.length} team · {aboutConfig.socials.filter((s) => s.enabled).length} socials
+                      </p>
+                      <p className="mt-1 text-xs text-[var(--text-secondary)] truncate">
+                        {aboutConfig.ceo ? 'CEO configured' : 'No CEO added'}
+                      </p>
+                    </div>
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                      <Users className="h-5 w-5" strokeWidth={1.85} />
+                    </div>
+                  </div>
+                  <div className="pt-3 border-t border-[var(--divider)] flex items-center justify-between gap-3">
+                    <span className="text-xs text-[var(--text-secondary)]">Team & social links</span>
+                    <button
+                      type="button"
+                      onClick={() => selectModule('about')}
+                      className="min-h-[36px] rounded-xl bg-[var(--bg-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:opacity-85 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Edit Info
                     </button>
                   </div>
                 </section>
               </div>
-
-              {/* Secondary Modules List */}
-              <section className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] divide-y divide-[var(--divider)]">
-                <div className="p-5 flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] text-[var(--text-primary)]">
-                      <SlidersHorizontal className="h-4.5 w-4.5" strokeWidth={1.85} />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[var(--text-primary)]">
-                        Editor Text Tools
-                      </p>
-                      <p className="mt-0.5 text-xs text-[var(--text-secondary)] tabular-nums truncate">
-                        {toolCounts.free} free · {toolCounts.premium} premium · {toolCounts.hidden} off
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => selectModule('text-tools')}
-                    className="min-h-[38px] rounded-xl bg-[var(--bg-subtle)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:opacity-85 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    Manage
-                  </button>
-                </div>
-
-                <div className="p-5 flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] text-[var(--text-primary)]">
-                      <Megaphone className="h-4.5 w-4.5" strokeWidth={1.85} />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[var(--text-primary)]">
-                        Notice Banner
-                      </p>
-                      <p className="mt-0.5 text-xs text-[var(--text-secondary)] truncate">
-                        {appControlsConfig.announcement.enabled
-                          ? appControlsConfig.announcement.title || 'Active on Home Screen'
-                          : 'Hidden'}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => selectModule('announcement')}
-                    className="min-h-[38px] rounded-xl bg-[var(--bg-subtle)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:opacity-85 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    Configure
-                  </button>
-                </div>
-
-                <div className="p-5 flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] text-[var(--text-primary)]">
-                      <Users className="h-4.5 w-4.5" strokeWidth={1.85} />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-[var(--text-primary)]">
-                        About App
-                      </p>
-                      <p className="mt-0.5 text-xs text-[var(--text-secondary)] tabular-nums truncate">
-                        {aboutConfig.ceo ? 'CEO configured' : 'No CEO'} · {aboutConfig.team.length} team · {aboutConfig.socials.filter((s) => s.enabled).length} socials
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => selectModule('about')}
-                    className="min-h-[38px] rounded-xl bg-[var(--bg-subtle)] px-4 text-xs font-semibold text-[var(--text-primary)] hover:opacity-85 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    Edit Info
-                  </button>
-                </div>
-              </section>
             </div>
-          ) : activeModule === 'free-limits' ? (
-            <form onSubmit={handleSaveFreeLimits} className="max-w-2xl space-y-5">
-              <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 space-y-4">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-base font-semibold">Free Plan Limits</h2>
-                    <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                      Control maximum notes, folders, and images per note for Free users.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMaxNotesDraft(String(DEFAULT_APP_CONTROLS_CONFIG.freeLimits.maxActiveNotes));
-                      setMaxFoldersDraft(String(DEFAULT_APP_CONTROLS_CONFIG.freeLimits.maxFolders));
-                      setMaxImagesDraft(String(DEFAULT_APP_CONTROLS_CONFIG.freeLimits.maxImagesPerNote));
-                    }}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[var(--bg-subtle)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:opacity-85 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" strokeWidth={2} />
-                    Reset Defaults
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <input
-                    type="number"
-                    min={1}
-                    max={10000}
-                    inputMode="numeric"
-                    value={maxNotesDraft}
-                    onChange={(e) => setMaxNotesDraft(e.target.value)}
-                    placeholder="Max notes (25)"
-                    aria-label="Max active notes for Free users"
-                    className="w-full min-h-[46px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)] tabular-nums"
-                  />
-                  <input
-                    type="number"
-                    min={1}
-                    max={500}
-                    inputMode="numeric"
-                    value={maxFoldersDraft}
-                    onChange={(e) => setMaxFoldersDraft(e.target.value)}
-                    placeholder="Max folders (4)"
-                    aria-label="Max folders for Free users"
-                    className="w-full min-h-[46px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)] tabular-nums"
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    inputMode="numeric"
-                    value={maxImagesDraft}
-                    onChange={(e) => setMaxImagesDraft(e.target.value)}
-                    placeholder="Max images (1)"
-                    aria-label="Max images per note for Free users"
-                    className="w-full min-h-[46px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)] tabular-nums"
-                  />
-                </div>
-              </div>
-
-              {appControlsSyncError && (
-                <div className="rounded-2xl bg-[#E45B5B]/10 border border-[#E45B5B]/30 p-4 text-xs text-[#E45B5B]">
-                  {appControlsSyncError}
-                </div>
-              )}
-
-              {limitsJustSaved && !appControlsSyncError && (
-                <div className="flex items-center gap-2 rounded-2xl bg-[#2E7D32]/12 border border-[#2E7D32]/30 p-3.5 text-xs font-semibold text-[#2E7D32] dark:text-[#81C995]">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  Saved — Free plan limits updated in real time
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={appControlsSaving}
-                className="flex w-full sm:w-auto sm:min-w-[200px] min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] px-6 text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] disabled:opacity-60 transition-opacity hover:opacity-90 cursor-pointer"
-              >
-                {appControlsSaving ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Saving...
-                  </>
-                ) : limitsJustSaved ? (
-                  <>
-                    <CheckCircle2 className="h-4 w-4" />
-                    Saved
-                  </>
-                ) : (
-                  'Save Free Limits'
-                )}
-              </button>
-            </form>
           ) : activeModule === 'announcement' ? (
             <form onSubmit={handleSaveAnnouncement} className="max-w-2xl space-y-5">
               <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 flex items-center justify-between gap-4">
@@ -1122,7 +744,6 @@ export function AdminPanelScreen() {
                     className="w-full min-h-[44px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
                   >
                     <option value="none">No action button</option>
-                    <option value="premium">Open Premium</option>
                     <option value="about">Open About App</option>
                     <option value="help">Open Help &amp; Support</option>
                   </select>
@@ -1162,189 +783,6 @@ export function AdminPanelScreen() {
                 )}
               </button>
             </form>
-          ) : activeModule === 'premium-controls' ? (
-            <form onSubmit={handleSavePremiumControls} className="space-y-5">
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-                <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 space-y-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <h2 className="text-base font-semibold">Feature Access</h2>
-                      <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                        Choose which capabilities are Free or require Premium.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPremFeaturesDraft(
-                          DEFAULT_APP_CONTROLS_CONFIG.premiumControls.features
-                        );
-                        setMonthlyBdtDraft(
-                          String(DEFAULT_APP_CONTROLS_CONFIG.premiumControls.pricing.monthlyBdt)
-                        );
-                        setMonthlyUsdtDraft(
-                          String(DEFAULT_APP_CONTROLS_CONFIG.premiumControls.pricing.monthlyUsdt)
-                        );
-                        setYearlyBdtDraft(
-                          String(DEFAULT_APP_CONTROLS_CONFIG.premiumControls.pricing.yearlyBdt)
-                        );
-                        setYearlyUsdtDraft(
-                          String(DEFAULT_APP_CONTROLS_CONFIG.premiumControls.pricing.yearlyUsdt)
-                        );
-                      }}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[var(--bg-subtle)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:opacity-85 whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" strokeWidth={2} />
-                      Reset Defaults
-                    </button>
-                  </div>
-
-                  <div className="divide-y divide-[var(--divider)]">
-                    {(
-                      [
-                        { key: 'noteLock', title: 'Note Lock', desc: 'Fingerprint & 4-digit PIN lock' },
-                        { key: 'driveBackup', title: 'Google Drive Backup', desc: 'Cloud backup & restore' },
-                      ] as const
-                    ).map((feat) => {
-                      const isPrem = premFeaturesDraft[feat.key];
-                      return (
-                        <div
-                          key={feat.key}
-                          className="py-3.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3"
-                        >
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium text-[var(--text-primary)]">
-                              {feat.title}
-                            </p>
-                            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                              {feat.desc}
-                            </p>
-                          </div>
-
-                          <div className="flex items-center rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] p-0.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setPremFeaturesDraft((prev) => ({ ...prev, [feat.key]: false }))
-                              }
-                              className={`min-h-[32px] rounded-lg px-3 text-xs font-semibold transition-colors cursor-pointer ${
-                                !isPrem
-                                  ? 'bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] text-[var(--bg-card)] dark:text-[#171717]'
-                                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                              }`}
-                            >
-                              Free
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setPremFeaturesDraft((prev) => ({ ...prev, [feat.key]: true }))
-                              }
-                              className={`min-h-[32px] rounded-lg px-3 text-xs font-semibold transition-colors cursor-pointer ${
-                                isPrem
-                                  ? 'bg-[var(--accent-primary)] text-white dark:text-[#171717]'
-                                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                              }`}
-                            >
-                              Premium
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 space-y-4">
-                  <div>
-                    <h2 className="text-base font-semibold">Subscription Pricing</h2>
-                    <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                      Monthly and yearly pricing displayed in BDT and USDT.
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <input
-                      type="number"
-                      min={1}
-                      step={1}
-                      inputMode="numeric"
-                      value={monthlyBdtDraft}
-                      onChange={(e) => setMonthlyBdtDraft(e.target.value)}
-                      placeholder="Monthly BDT (590)"
-                      aria-label="Monthly BDT price"
-                      className="w-full min-h-[46px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)] tabular-nums"
-                    />
-                    <input
-                      type="number"
-                      min={0.1}
-                      step="0.01"
-                      inputMode="decimal"
-                      value={monthlyUsdtDraft}
-                      onChange={(e) => setMonthlyUsdtDraft(e.target.value)}
-                      placeholder="Monthly USDT (4.99)"
-                      aria-label="Monthly USDT price"
-                      className="w-full min-h-[46px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)] tabular-nums"
-                    />
-                    <input
-                      type="number"
-                      min={1}
-                      step={1}
-                      inputMode="numeric"
-                      value={yearlyBdtDraft}
-                      onChange={(e) => setYearlyBdtDraft(e.target.value)}
-                      placeholder="Yearly BDT (4790)"
-                      aria-label="Yearly BDT price"
-                      className="w-full min-h-[46px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)] tabular-nums"
-                    />
-                    <input
-                      type="number"
-                      min={0.1}
-                      step="0.01"
-                      inputMode="decimal"
-                      value={yearlyUsdtDraft}
-                      onChange={(e) => setYearlyUsdtDraft(e.target.value)}
-                      placeholder="Yearly USDT (39.99)"
-                      aria-label="Yearly USDT price"
-                      className="w-full min-h-[46px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)] tabular-nums"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {appControlsSyncError && (
-                <div className="rounded-2xl bg-[#E45B5B]/10 border border-[#E45B5B]/30 p-4 text-xs text-[#E45B5B]">
-                  {appControlsSyncError}
-                </div>
-              )}
-
-              {premJustSaved && !appControlsSyncError && (
-                <div className="flex items-center gap-2 rounded-2xl bg-[#2E7D32]/12 border border-[#2E7D32]/30 p-3.5 text-xs font-semibold text-[#2E7D32] dark:text-[#81C995]">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  Saved — Plans &amp; pricing updated in real time
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={appControlsSaving}
-                className="flex w-full sm:w-auto sm:min-w-[220px] min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] px-6 text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] disabled:opacity-60 transition-opacity hover:opacity-90 cursor-pointer"
-              >
-                {appControlsSaving ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Saving...
-                  </>
-                ) : premJustSaved ? (
-                  <>
-                    <CheckCircle2 className="h-4 w-4" />
-                    Saved
-                  </>
-                ) : (
-                  'Save Plans & Pricing'
-                )}
-              </button>
-            </form>
           ) : activeModule === 'text-tools' ? (
             <form onSubmit={handleSaveTextTools} className="space-y-5">
               <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 space-y-4">
@@ -1352,7 +790,7 @@ export function AdminPanelScreen() {
                   <div>
                     <h2 className="text-base font-semibold">Editor Text Tools</h2>
                     <p className="mt-0.5 text-xs text-[var(--text-secondary)] tabular-nums">
-                      {toolCounts.free} Free (Toolbar) · {toolCounts.premium} Premium (+ Menu) · {toolCounts.hidden} Off
+                      {toolCounts.active} Active · {toolCounts.hidden} Off
                     </p>
                   </div>
                   <button
@@ -1369,7 +807,6 @@ export function AdminPanelScreen() {
                   {TEXT_TOOLS_CATALOG.map((tool) => {
                     const rule = toolsDraft[tool.id] || {
                       enabled: tool.defaultEnabled,
-                      premium: tool.defaultPremium,
                     };
                     return (
                       <div
@@ -1387,51 +824,11 @@ export function AdminPanelScreen() {
                             {tool.label}
                           </p>
                           <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                            {!rule.enabled
-                              ? 'Disabled'
-                              : rule.premium
-                              ? 'Premium (+ Menu)'
-                              : 'Free (Toolbar)'}
+                            {rule.enabled ? 'Enabled' : 'Disabled'}
                           </p>
                         </div>
 
                         <div className="flex items-center gap-2.5 shrink-0">
-                          <div className="flex items-center rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] p-0.5">
-                            <button
-                              type="button"
-                              disabled={!rule.enabled}
-                              onClick={() =>
-                                setToolsDraft((prev) => ({
-                                  ...prev,
-                                  [tool.id]: { ...rule, premium: false },
-                                }))
-                              }
-                              className={`min-h-[30px] rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                                !rule.premium && rule.enabled
-                                  ? 'bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] text-[var(--bg-card)] dark:text-[#171717]'
-                                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                              }`}
-                            >
-                              Free
-                            </button>
-                            <button
-                              type="button"
-                              disabled={!rule.enabled}
-                              onClick={() =>
-                                setToolsDraft((prev) => ({
-                                  ...prev,
-                                  [tool.id]: { ...rule, premium: true },
-                                }))
-                              }
-                              className={`min-h-[30px] rounded-lg px-2.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                                rule.premium && rule.enabled
-                                  ? 'bg-[var(--accent-primary)] text-white dark:text-[#171717]'
-                                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                              }`}
-                            >
-                              Premium
-                            </button>
-                          </div>
 
                           <button
                             type="button"
@@ -2035,87 +1432,7 @@ export function AdminPanelScreen() {
                 )}
               </button>
             </form>
-          ) : (
-            <form onSubmit={handleSave} className="max-w-2xl space-y-5">
-              <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 flex items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-base font-semibold">Enable Preview Mode</h2>
-                  <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                    Guest and Free accounts can use Preview Mode until their timer expires.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={enabled}
-                  onClick={() => setEnabled((prev) => !prev)}
-                  className={`relative h-7 w-12 shrink-0 rounded-full transition-colors cursor-pointer ${
-                    enabled ? 'bg-[var(--accent-primary)]' : 'bg-[var(--divider)]'
-                  }`}
-                >
-                  <span
-                    className={`absolute top-1 left-1 h-5 w-5 rounded-full bg-white transition-transform ${
-                      enabled ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
-
-              <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 space-y-4">
-                <div>
-                  <p className="text-sm font-semibold">Trial Duration</p>
-                  <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                    Set how many days a newly installed user can use the app for free.
-                  </p>
-                </div>
-
-                <input
-                  type="number"
-                  min={1}
-                  max={3650}
-                  inputMode="numeric"
-                  value={trialDaysDraft}
-                  onChange={(e) => setTrialDaysDraft(e.target.value)}
-                  placeholder="Free trial days (e.g. 7)"
-                  aria-label="Free trial days after install"
-                  className="w-full min-h-[48px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-4 text-sm font-medium text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)] tabular-nums"
-                />
-              </div>
-
-              {previewSyncError && (
-                <div className="rounded-2xl bg-[#E45B5B]/10 border border-[#E45B5B]/30 p-4 text-xs text-[#E45B5B]">
-                  {previewSyncError}
-                </div>
-              )}
-
-              {previewJustSaved && !previewSyncError && (
-                <div className="flex items-center gap-2 rounded-2xl bg-[#2E7D32]/12 border border-[#2E7D32]/30 p-3.5 text-xs font-semibold text-[#2E7D32] dark:text-[#81C995]">
-                  <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  Saved — Preview Timer updated
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={adminSaving}
-                className="flex w-full sm:w-auto sm:min-w-[200px] min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] px-6 text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] disabled:opacity-60 transition-opacity hover:opacity-90 cursor-pointer"
-              >
-                {adminSaving ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Saving...
-                  </>
-                ) : previewJustSaved ? (
-                  <>
-                    <CheckCircle2 className="h-4 w-4" />
-                    Saved
-                  </>
-                ) : (
-                  'Save Preview Timer'
-                )}
-              </button>
-            </form>
-          )}
+          ) : null}
         </main>
       </div>
     </div>
