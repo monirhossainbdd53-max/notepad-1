@@ -6,6 +6,7 @@ import {
   CheckSquare,
   ChevronLeft,
   Code2,
+  Crown,
   Heading2,
   Highlighter,
   ImagePlus,
@@ -14,7 +15,6 @@ import {
   Link2,
   List,
   ListOrdered,
-  Lock,
   Mic,
   Minus,
   Palette,
@@ -103,47 +103,30 @@ export function TextToolsScreen() {
 
   return (
     <NavigationShell showMobileTabs={false}>
-      <header className="sticky top-0 z-20 ios-glass-header px-4 sm:px-8 pt-5 pb-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={goBack}
-              aria-label="Back"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer shrink-0"
-            >
-              <ChevronLeft className="h-5 w-5" strokeWidth={2} />
-            </button>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] truncate">
-              Text Tools
-            </h1>
-          </div>
-
-          <span
-            className={`px-3 py-1 rounded-full text-xs font-semibold tabular-nums shrink-0 ${
-              limitReached
-                ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)]'
-                : 'bg-[var(--bg-card)] border border-[var(--card-border)] text-[var(--text-secondary)]'
-            }`}
-          >
-            {selectedCount} / {MAX_SELECTED_TEXT_TOOLS}
-          </span>
-        </div>
-      </header>
-
-      <section className="px-5 sm:px-8 pt-2 pb-12 space-y-4">
-        <div className="flex items-center justify-between gap-3 px-1">
+      <section className="px-5 sm:px-8 pt-5 pb-12 space-y-4">
+        <div className="flex items-center justify-between gap-2 px-1">
           <p className="text-xs text-[var(--text-secondary)]">
             Choose up to {MAX_SELECTED_TEXT_TOOLS} tools for your editor bar.
           </p>
-          <button
-            type="button"
-            onClick={resetSelectedTextTools}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent-primary)] hover:opacity-80 cursor-pointer shrink-0"
-          >
-            <RotateCcw className="h-3.5 w-3.5" strokeWidth={2} />
-            <span>Reset</span>
-          </button>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span
+              className={`px-2.5 py-0.5 rounded-full text-xs font-semibold tabular-nums ${
+                limitReached
+                  ? 'bg-[var(--accent-soft)] text-[var(--accent-primary)]'
+                  : 'bg-[var(--bg-card)] border border-[var(--card-border)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {selectedCount} / {MAX_SELECTED_TEXT_TOOLS}
+            </span>
+            <button
+              type="button"
+              onClick={resetSelectedTextTools}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-primary)] hover:opacity-80 cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" strokeWidth={2} />
+              <span>Reset</span>
+            </button>
+          </div>
         </div>
 
         <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
@@ -181,9 +164,10 @@ export function TextToolsScreen() {
                       {tool.label}
                     </span>
                     {showLock && (
-                      <Lock
+                      <Crown
                         className="h-3.5 w-3.5 text-[var(--accent-primary)] shrink-0"
-                        strokeWidth={2}
+                        strokeWidth={2.1}
+                        aria-label="Premium"
                       />
                     )}
                   </span>

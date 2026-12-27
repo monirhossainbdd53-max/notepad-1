@@ -24,39 +24,21 @@ export function TrashScreen() {
 
   return (
     <NavigationShell showMobileTabs>
-      <header className="sticky top-0 z-20 ios-glass-header px-4 sm:px-8 pt-5 pb-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={goBack}
-              aria-label="Back"
-              className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer shrink-0"
-            >
-              <ChevronLeft className="h-5 w-5" strokeWidth={2} />
-            </button>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] truncate">
-              Trash
-            </h1>
-          </div>
-
-          {trashedNotes.length > 0 && (
+      <section className="px-5 sm:px-8 pt-5 pb-8 space-y-3">
+        {trashedNotes.length > 0 && (
+          <div className="flex items-center justify-between gap-2 px-1">
+            <p className="text-xs text-[var(--text-secondary)] tabular-nums">
+              {trashedNotes.length} {trashedNotes.length === 1 ? 'note' : 'notes'} · Cleared after {TRASH_RETENTION_DAYS} days
+            </p>
             <button
               type="button"
               onClick={() => setEmptyOpen(true)}
-              className="min-h-[38px] px-3.5 rounded-full text-xs font-semibold text-[#E45B5B] bg-[#E45B5B]/10 hover:bg-[#E45B5B]/15 transition-colors cursor-pointer shrink-0"
+              className="min-h-[34px] px-3 rounded-full text-xs font-semibold text-[#E45B5B] bg-[#E45B5B]/10 hover:bg-[#E45B5B]/15 transition-colors cursor-pointer shrink-0"
             >
               Empty Trash
             </button>
-          )}
-        </div>
-
-        <p className="mt-1 text-xs text-[var(--text-secondary)] pl-12 lg:pl-0 tabular-nums">
-          {trashedNotes.length} {trashedNotes.length === 1 ? 'note' : 'notes'} · Cleared after {TRASH_RETENTION_DAYS} days
-        </p>
-      </header>
-
-      <section className="px-5 sm:px-8 pt-3">
+          </div>
+        )}
         {trashedNotes.length === 0 ? (
           <div className="mt-16 flex flex-col items-center text-center px-4">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] text-[var(--text-secondary)]">

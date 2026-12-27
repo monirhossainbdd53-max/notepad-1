@@ -13,6 +13,7 @@ import {
   dismissAppUpdateVersion,
   getCachedUpdateInfo,
   parsePushUpdateInfo,
+  subscribeFirestoreAppUpdate,
 } from './services/appUpdateService';
 import { initPushUpdateNotifications } from './services/pushNotificationService';
 import { APP_UPDATE_NOTIFICATION_ID } from './utils/notificationHelper';
@@ -98,6 +99,17 @@ function ScreenRouter() {
       void runCheck({ ignoreThrottle: true, respectDismissed: true });
     }, 800);
 
+    const onOnline = () => {
+      void runCheck({ ignoreThrottle: true, respectDismissed: true });
+    };
+    window.addEventListener('online', onOnline);
+
+    const unsubscribeFirestoreUpdate = subscribeFirestoreAppUpdate((info) => {
+      if (!cancelled) {
+        setUpdateInfo(info);
+      }
+    });
+
     const listenerPromise = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
       if (isActive) {
         void runCheck({ ignoreThrottle: false, respectDismissed: true });
@@ -152,6 +164,8 @@ function ScreenRouter() {
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      window.removeEventListener('online', onOnline);
+      unsubscribeFirestoreUpdate();
       void listenerPromise.then((handle) => handle.remove()).catch(() => {});
       void notifListenerPromise.then((handle) => handle.remove()).catch(() => {});
       void cleanupPushPromise.then((cleanup) => cleanup()).catch(() => {});

@@ -19,26 +19,12 @@ export function ArchiveScreen() {
 
   return (
     <NavigationShell showMobileTabs>
-      <header className="sticky top-0 z-20 ios-glass-header px-4 sm:px-8 pt-5 pb-3">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={goBack}
-            aria-label="Back"
-            className="lg:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-          >
-            <ChevronLeft className="h-5 w-5" strokeWidth={2} />
-          </button>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-            Archived
-          </h1>
-        </div>
-        <p className="mt-1 text-xs text-[var(--text-secondary)] pl-12 lg:pl-0 tabular-nums">
-          {archivedNotes.length} {archivedNotes.length === 1 ? 'note' : 'notes'}
-        </p>
-      </header>
-
-      <section className="px-5 sm:px-8 pt-3">
+      <section className="px-5 sm:px-8 pt-5 pb-8 space-y-3">
+        {archivedNotes.length > 0 && (
+          <p className="px-1 text-xs text-[var(--text-secondary)] tabular-nums">
+            {archivedNotes.length} {archivedNotes.length === 1 ? 'note' : 'notes'}
+          </p>
+        )}
         {archivedNotes.length === 0 ? (
           <div className="mt-16 flex flex-col items-center text-center px-4">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] text-[var(--text-secondary)]">

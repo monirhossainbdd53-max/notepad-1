@@ -42,7 +42,8 @@ async function getAccessToken() {
   const claim = base64Url(
     JSON.stringify({
       iss: clientEmail,
-      scope: 'https://www.googleapis.com/auth/firebase.messaging',
+      scope:
+        'https://www.googleapis.com/auth/firebase.messaging https://www.googleapis.com/auth/datastore',
       aud: 'https://oauth2.googleapis.com/token',
       iat: now,
       exp: now + 3600,
@@ -123,6 +124,38 @@ async function main() {
     throw new Error(`FCM send failed (${res.status}): ${JSON.stringify(result)}`);
   }
   console.log(`FCM update notification sent to topic "${topic}":`, result.name || result);
+
+  const normalizedVersion = appVersion.replace(/^v/i, '');
+  if (normalizedVersion) {
+    const databaseId = (process.env.FIRESTORE_DATABASE_ID || '(default)').trim() || '(default)';
+    const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      projectId
+    )}/databases/${encodeURIComponent(databaseId)}/documents/app_config/app_update`;
+
+    const fsRes = await fetch(docUrl, {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        fields: {
+          latestVersion: { stringValue: normalizedVersion },
+          downloadUrl: { stringValue: downloadUrl },
+          releasePageUrl: { stringValue: releasePageUrl },
+          releaseNotes: { stringValue: `New release ${tag} published on GitHub.` },
+          updatedAt: { stringValue: new Date().toISOString() },
+        },
+      }),
+    });
+
+    if (!fsRes.ok) {
+      const errText = await fsRes.text();
+      console.log(`::warning::Could not update Firestore app_config/app_update (${fsRes.status}): ${errText}`);
+    } else {
+      console.log(`Firestore app_config/app_update synced to version ${normalizedVersion}.`);
+    }
+  }
 }
 
 main().catch((err) => {

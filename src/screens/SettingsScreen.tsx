@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Archive,
+  Camera,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -14,6 +15,7 @@ import {
   Loader2,
   Lock,
   LogOut,
+  Mic,
   Moon,
   RotateCcw,
   ShieldCheck,
@@ -21,6 +23,8 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { SpeechRecognition as NativeSpeechRecognition } from '@capacitor-community/speech-recognition';
 import { InfoSheetDialog } from '../components/ConfirmDialog';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { NavigationShell } from '../components/NavigationShell';
@@ -73,6 +77,11 @@ export function SettingsScreen() {
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
   const [biometricBusy, setBiometricBusy] = useState(false);
   const [imgError, setImgError] = useState(false);
+  const [cameraPerm, setCameraPerm] = useState<'granted' | 'denied' | 'prompt' | 'unknown'>(
+    'unknown'
+  );
+  const [micPerm, setMicPerm] = useState<'granted' | 'denied' | 'prompt' | 'unknown'>('unknown');
+  const [permBusy, setPermBusy] = useState<'camera' | 'microphone' | null>(null);
   const [appVersion, setAppVersion] = useState<string>(
     (import.meta.env.VITE_APP_VERSION || '1.0.0').replace(/^v/i, '')
   );
@@ -147,6 +156,160 @@ export function SettingsScreen() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const checkStatuses = async () => {
+      let isNative = false;
+      try {
+        isNative = Capacitor.isNativePlatform();
+      } catch {
+        isNative = false;
+      }
+
+      if (isNative) {
+        try {
+          const micRes = await NativeSpeechRecognition.checkPermissions();
+          if (active) {
+            setMicPerm(
+              micRes.speechRecognition === 'granted'
+                ? 'granted'
+                : micRes.speechRecognition === 'denied'
+                ? 'denied'
+                : 'prompt'
+            );
+          }
+        } catch {
+          // Ignore native mic status errors
+        }
+      }
+
+      if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+        try {
+          const camStatus = await navigator.permissions.query({
+            name: 'camera' as PermissionName,
+          });
+          if (active) {
+            setCameraPerm(
+              camStatus.state === 'granted'
+                ? 'granted'
+                : camStatus.state === 'denied'
+                ? 'denied'
+                : 'prompt'
+            );
+          }
+        } catch {
+          // Ignore unsupported Permissions API query
+        }
+
+        if (!isNative) {
+          try {
+            const micStatus = await navigator.permissions.query({
+              name: 'microphone' as PermissionName,
+            });
+            if (active) {
+              setMicPerm(
+                micStatus.state === 'granted'
+                  ? 'granted'
+                  : micStatus.state === 'denied'
+                  ? 'denied'
+                  : 'prompt'
+              );
+            }
+          } catch {
+            // Ignore unsupported Permissions API query
+          }
+        }
+      }
+    };
+
+    void checkStatuses();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleRequestCameraPermission = async () => {
+    if (permBusy) return;
+    setPermBusy('camera');
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        showToast('Camera permission is unavailable in this browser', 'danger');
+        return;
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      stream.getTracks().forEach((track) => track.stop());
+      setCameraPerm('granted');
+      showToast('Camera permission allowed');
+    } catch {
+      setCameraPerm('denied');
+      showToast(
+        'Camera permission blocked. Enable it in browser or device settings.',
+        'danger'
+      );
+    } finally {
+      setPermBusy(null);
+    }
+  };
+
+  const handleRequestMicPermission = async () => {
+    if (permBusy) return;
+    setPermBusy('microphone');
+    try {
+      let isNative = false;
+      try {
+        isNative = Capacitor.isNativePlatform();
+      } catch {
+        isNative = false;
+      }
+
+      if (isNative) {
+        const res = await NativeSpeechRecognition.requestPermissions();
+        if (res.speechRecognition === 'granted') {
+          setMicPerm('granted');
+          showToast('Microphone permission allowed');
+        } else {
+          setMicPerm('denied');
+          showToast(
+            'Microphone permission blocked. Enable it in device settings.',
+            'danger'
+          );
+        }
+        return;
+      }
+
+      if (!navigator.mediaDevices?.getUserMedia) {
+        showToast('Microphone permission is unavailable in this browser', 'danger');
+        return;
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((track) => track.stop());
+      setMicPerm('granted');
+      showToast('Microphone permission allowed');
+    } catch {
+      setMicPerm('denied');
+      showToast(
+        'Microphone permission blocked. Enable it in browser or device settings.',
+        'danger'
+      );
+    } finally {
+      setPermBusy(null);
+    }
+  };
+
+  const renderPermissionBadge = (state: 'granted' | 'denied' | 'prompt' | 'unknown') => {
+    if (state === 'granted') {
+      return (
+        <span className="text-xs font-semibold text-[#2E7D32] dark:text-[#81C995]">
+          Allowed
+        </span>
+      );
+    }
+    if (state === 'denied') {
+      return <span className="text-xs font-semibold text-[#E45B5B]">Blocked</span>;
+    }
+    return <span className="text-xs font-medium text-[var(--text-secondary)]">Allow</span>;
+  };
 
   const handleBackUpNow = async (format: 'pdf' | 'text') => {
     if (backingUpFormat) return;
@@ -506,6 +669,76 @@ export function SettingsScreen() {
             </div>
           </div>
         )}
+
+        {/* Permissions */}
+        <div>
+          <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
+            Permissions
+          </h2>
+          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
+            <button
+              type="button"
+              disabled={permBusy !== null}
+              onClick={() => {
+                void handleRequestCameraPermission();
+              }}
+              className="flex w-full min-h-[64px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3.5 min-w-0 flex-1">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                  {permBusy === 'camera' ? (
+                    <Loader2 className="h-[18px] w-[18px] animate-spin" />
+                  ) : (
+                    <Camera className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                    Camera
+                  </span>
+                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                    Take photos &amp; scan text
+                  </span>
+                </span>
+              </span>
+              <span className="flex items-center gap-1.5 shrink-0">
+                {renderPermissionBadge(cameraPerm)}
+                <ChevronRight className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.75} />
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={permBusy !== null}
+              onClick={() => {
+                void handleRequestMicPermission();
+              }}
+              className="flex w-full min-h-[64px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-3.5 min-w-0 flex-1">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                  {permBusy === 'microphone' ? (
+                    <Loader2 className="h-[18px] w-[18px] animate-spin" />
+                  ) : (
+                    <Mic className="h-[18px] w-[18px]" strokeWidth={1.85} />
+                  )}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                    Microphone
+                  </span>
+                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                    Voice typing in notes
+                  </span>
+                </span>
+              </span>
+              <span className="flex items-center gap-1.5 shrink-0">
+                {renderPermissionBadge(micPerm)}
+                <ChevronRight className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.75} />
+              </span>
+            </button>
+          </div>
+        </div>
 
         {/* App & Support */}
         <div>

@@ -1,5 +1,7 @@
 import { App } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db, isFirebaseConfigured } from './googleAuthDrive';
 import {
   clearAppUpdateStatusBarNotification,
   notifyAppUpdateStatusBar,
@@ -300,3 +302,95 @@ export async function parsePushUpdateInfo(
   saveLatestReleaseCache(info);
   return info;
 }
+
+export function subscribeFirestoreAppUpdate(
+  onUpdate: (info: AppUpdateInfo) => void
+): () => void {
+  if (
+    !Capacitor.isNativePlatform() ||
+    Capacitor.getPlatform() !== 'android' ||
+    !isFirebaseConfigured ||
+    !db
+  ) {
+    return () => {};
+  }
+
+  let disposed = false;
+
+  const unsubscribe = onSnapshot(
+    doc(db, 'app_config', 'app_update'),
+    (snapshot) => {
+      if (disposed || !snapshot.exists()) return;
+      const data = snapshot.data() as Record<string, unknown>;
+      const latestVersion = normalizeVersion(
+        typeof data.latestVersion === 'string' ? data.latestVersion : ''
+      );
+      if (!latestVersion) return;
+
+      void getInstalledAppVersion().then((currentVersion) => {
+        if (disposed) return;
+        if (compareVersions(latestVersion, currentVersion) <= 0) {
+          return;
+        }
+
+        const repo = (import.meta.env.VITE_GITHUB_REPO || '').trim();
+        const fallbackReleasePage = repo
+          ? `https://github.com/${repo}/releases/tag/v${latestVersion}`
+          : '';
+        const rawReleasePage =
+          typeof data.releasePageUrl === 'string' ? data.releasePageUrl.trim() : '';
+        const rawDownloadUrl =
+          typeof data.downloadUrl === 'string' ? data.downloadUrl.trim() : '';
+
+        const releasePageUrl = isSafeHttpsUrl(rawReleasePage)
+          ? rawReleasePage
+          : fallbackReleasePage;
+        const downloadUrl = isSafeHttpsUrl(rawDownloadUrl) ? rawDownloadUrl : releasePageUrl;
+        if (!downloadUrl) return;
+
+        const info: AppUpdateInfo = {
+          latestVersion,
+          currentVersion,
+          downloadUrl,
+          releasePageUrl: releasePageUrl || downloadUrl,
+          releaseNotes:
+            typeof data.releaseNotes === 'string' ? data.releaseNotes.trim() : '',
+        };
+
+        saveLatestReleaseCache(info);
+
+        const dismissed = normalizeVersion(
+          localStorage.getItem(DISMISSED_VERSION_KEY) || ''
+        );
+        const notified = normalizeVersion(
+          localStorage.getItem(NOTIFIED_VERSION_KEY) || ''
+        );
+
+        if (dismissed !== latestVersion && notified !== latestVersion) {
+          void notifyAppUpdateStatusBar(latestVersion, downloadUrl).then((sent) => {
+            if (sent) {
+              try {
+                localStorage.setItem(NOTIFIED_VERSION_KEY, latestVersion);
+              } catch {
+                // Ignore storage errors
+              }
+            }
+          });
+        }
+
+        if (dismissed !== latestVersion) {
+          onUpdate(info);
+        }
+      });
+    },
+    () => {
+      // Ignore offline/network snapshot errors; online listener & GitHub check cover recovery
+    }
+  );
+
+  return () => {
+    disposed = true;
+    unsubscribe();
+  };
+}
+

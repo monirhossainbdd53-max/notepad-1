@@ -119,23 +119,7 @@ export function AboutAppScreen() {
 
   return (
     <NavigationShell showMobileTabs={false}>
-      <header className="sticky top-0 z-20 ios-glass-header px-4 sm:px-8 pt-3 pb-2">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={goBack}
-            aria-label="Back"
-            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-          >
-            <ChevronLeft className="h-5 w-5" strokeWidth={2} />
-          </button>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)]">
-            About App
-          </h1>
-        </div>
-      </header>
-
-      <section className="px-4 sm:px-8 pt-2 pb-6 space-y-3.5 max-w-2xl mx-auto">
+      <section className="px-4 sm:px-8 pt-5 pb-8 space-y-3.5 max-w-2xl mx-auto">
         {/* Natural Centered Brand Card */}
         <div className="rounded-3xl bg-[var(--bg-card)] border border-[var(--divider)] py-4 px-5 flex flex-col items-center text-center">
           <img

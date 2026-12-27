@@ -88,23 +88,9 @@ export function HelpSupportScreen() {
 
   return (
     <NavigationShell showMobileTabs={false}>
-      <header className="sticky top-0 z-20 ios-glass-header px-4 sm:px-8 pt-5 pb-3">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={goBack}
-            aria-label="Back"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-          >
-            <ChevronLeft className="h-5 w-5" strokeWidth={2} />
-          </button>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-            Help & Support
-          </h1>
-        </div>
-
+      <section className="px-5 sm:px-8 pt-5 pb-12 space-y-5">
         {/* Consolidated Support Section Switcher */}
-        <div className="mt-3 grid grid-cols-3 gap-1.5 rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-1.5">
+        <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-1.5">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const selected = activeTab === tab.id;
@@ -125,9 +111,6 @@ export function HelpSupportScreen() {
             );
           })}
         </div>
-      </header>
-
-      <section className="px-5 sm:px-8 pt-3 pb-12 space-y-6">
         {activeTab === 'help' && (
           <>
             <div>

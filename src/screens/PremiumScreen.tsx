@@ -150,23 +150,7 @@ export function PremiumScreen() {
 
   return (
     <NavigationShell showMobileTabs={false}>
-      <header className="sticky top-0 z-20 ios-glass-header px-4 sm:px-8 pt-5 pb-3">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={goBack}
-            aria-label="Back"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-          >
-            <ChevronLeft className="h-5 w-5" strokeWidth={2} />
-          </button>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-            {APP_CONFIG.premiumName}
-          </h1>
-        </div>
-      </header>
-
-      <section className="px-5 sm:px-8 pt-4 pb-14 max-w-lg mx-auto space-y-7">
+      <section className="px-5 sm:px-8 pt-6 pb-14 max-w-lg mx-auto space-y-7">
         {/* Clean Hero */}
         <div className="text-center pt-2">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">

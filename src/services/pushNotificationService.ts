@@ -7,9 +7,11 @@ import {
 import { APP_CONFIG } from '../config/appConfig';
 
 const UPDATE_CHANNEL_ID = 'notes_app_updates';
+const UPDATE_TOPIC = 'app_updates';
 
 interface AppPushBridgePlugin {
   isFcmReady(): Promise<{ ready: boolean }>;
+  subscribeToTopic?(options: { topic: string }): Promise<{ subscribed?: boolean }>;
 }
 
 const AppPushBridge = registerPlugin<AppPushBridgePlugin>('AppPushBridge');
@@ -110,6 +112,13 @@ export async function initPushUpdateNotifications({
 
     if (perm.receive === 'granted' && !disposed) {
       await PushNotifications.register();
+      if (typeof AppPushBridge.subscribeToTopic === 'function') {
+        try {
+          await AppPushBridge.subscribeToTopic({ topic: UPDATE_TOPIC });
+        } catch {
+          // Ignore if native bridge handles topic subscription internally
+        }
+      }
     }
   } catch {
     // Gracefully skip if Google Play Services or google-services.json is not present

@@ -75,23 +75,7 @@ export function AppearanceScreen() {
 
   return (
     <NavigationShell showMobileTabs={false}>
-      <header className="sticky top-0 z-20 ios-glass-header px-4 sm:px-8 pt-5 pb-3">
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={goBack}
-            aria-label="Back"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-          >
-            <ChevronLeft className="h-5 w-5" strokeWidth={2} />
-          </button>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-            Theme
-          </h1>
-        </div>
-      </header>
-
-      <section className="px-5 sm:px-8 pt-3 pb-12 space-y-6">
+      <section className="px-5 sm:px-8 pt-5 pb-12 space-y-6">
         {/* Theme Mode: System, Light, Dark */}
         <div>
           <h2 className="px-1 mb-2.5 text-xs font-semibold text-[var(--text-secondary)]">
