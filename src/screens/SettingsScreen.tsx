@@ -392,462 +392,431 @@ export function SettingsScreen() {
   };
 
   return (
-    <NavigationShell showMobileTabs>
-      <header className="sticky top-0 z-20 ios-glass-header px-5 sm:px-8 pt-5 pb-3">
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-          Settings
-        </h1>
-      </header>
+    <NavigationShell showMobileTabs noPaddingBottom>
+      <div className="min-h-screen bg-[var(--bg-card)] dark:bg-[var(--bg-canvas)] pb-28 lg:pb-12">
+        {/* Curved Hero Header & Profile */}
+        <div className="relative overflow-hidden rounded-b-[34px] bg-[color-mix(in_srgb,var(--accent-soft)_78%,var(--bg-card))] dark:bg-[color-mix(in_srgb,var(--accent-primary)_10%,var(--bg-card))] px-5 sm:px-8 pt-[calc(env(safe-area-inset-top)+1.5rem)] pb-6 sm:pb-7">
+          {/* Subtle diagonal decorative wash matching reference header */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 overflow-hidden"
+          >
+            <div className="absolute -right-24 -top-24 h-80 w-80 rotate-[24deg] rounded-[48px] bg-[var(--accent-primary)]/[0.06] dark:bg-[var(--accent-primary)]/[0.07]" />
+            <div className="absolute -right-10 top-10 h-72 w-72 rotate-[18deg] rounded-[56px] bg-[var(--accent-primary)]/[0.08] dark:bg-[var(--accent-primary)]/[0.06]" />
+            <div className="absolute right-12 -bottom-24 h-56 w-56 rounded-full bg-[var(--bg-card)]/35 dark:bg-white/[0.02] blur-2xl" />
+          </div>
 
-      <section className="px-5 sm:px-8 pt-2 space-y-6">
-        {/* Profile & Account */}
-        <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] p-4 sm:p-5 space-y-4">
-          <div className="flex items-center gap-3.5 sm:gap-4">
-            <div className="relative shrink-0">
-              {account.photoUrl && !imgError ? (
-                <img
-                  src={account.photoUrl}
-                  alt={account.name || 'Offline Profile'}
-                  referrerPolicy="no-referrer"
-                  onError={() => setImgError(true)}
-                  className="h-14 w-14 sm:h-16 sm:w-16 rounded-full object-cover border border-[var(--divider)]"
-                />
-              ) : (
-                <div className="flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center rounded-full bg-[var(--accent-soft)] text-lg font-bold text-[var(--accent-primary)]">
-                  {initials && account.name !== 'Offline Profile' ? (
-                    initials
-                  ) : (
-                    <User className="h-6 w-6" />
+          <div className="relative z-10">
+            <h1 className="text-[28px] sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] mb-5">
+              Settings
+            </h1>
+
+            <div className="flex items-center gap-4">
+              <div className="relative shrink-0">
+                {account.photoUrl && !imgError ? (
+                  <img
+                    src={account.photoUrl}
+                    alt={account.name || 'Offline Profile'}
+                    referrerPolicy="no-referrer"
+                    onError={() => setImgError(true)}
+                    className="h-[74px] w-[74px] sm:h-20 sm:w-20 rounded-full object-cover ring-[3px] ring-[var(--bg-card)]/90 shadow-sm"
+                  />
+                ) : (
+                  <div className="flex h-[74px] w-[74px] sm:h-20 sm:w-20 items-center justify-center rounded-full bg-[var(--bg-card)]/90 text-xl font-bold text-[var(--accent-primary)] ring-[3px] ring-[var(--bg-card)]/90 shadow-sm">
+                    {initials && account.name !== 'Offline Profile' ? (
+                      initials
+                    ) : (
+                      <User className="h-8 w-8" />
+                    )}
+                  </div>
+                )}
+
+                {isGuest && (
+                  <button
+                    type="button"
+                    onClick={openOfflineProfileEditor}
+                    aria-label="Edit offline profile"
+                    className="absolute -right-0.5 -bottom-0.5 flex h-7 w-7 items-center justify-center rounded-full bg-[var(--bg-card)] border border-[var(--divider)] text-[var(--text-primary)] shadow-sm hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+                  >
+                    <Pencil className="h-3.5 w-3.5" strokeWidth={2.2} />
+                  </button>
+                )}
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                  <p className="text-[19px] sm:text-xl font-bold tracking-tight text-[var(--text-primary)] truncate leading-tight">
+                    {account.name || 'Offline Profile'}
+                  </p>
+                  {!isGuest && account.emailVerified && (
+                    <span
+                      title="Verified Email"
+                      className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-card)]/85 border border-[#34A853]/30 px-2.5 py-0.5 text-[11px] font-semibold text-[#2E7D32] dark:text-[#81C995] shrink-0"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={2.15} />
+                      Verified
+                    </span>
                   )}
                 </div>
-              )}
+                <p className="mt-1 text-[13.5px] sm:text-sm text-[var(--text-secondary)] truncate">
+                  {isGuest ? 'Offline · Saved on this device' : account.email}
+                </p>
+                <p className="mt-0.5 text-[13px] font-medium text-[var(--text-secondary)] tabular-nums">
+                  {activeNotes.length} notes · {folders.length} folders
+                </p>
+              </div>
 
               {isGuest && (
                 <button
                   type="button"
                   onClick={openOfflineProfileEditor}
-                  aria-label="Edit offline profile"
-                  className="absolute -right-0.5 -bottom-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-[var(--bg-card)] border border-[var(--divider)] text-[var(--text-primary)] shadow-sm hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
+                  className="shrink-0 min-h-[34px] rounded-full border border-[var(--divider)] bg-[var(--bg-card)]/90 px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-card)] transition-colors cursor-pointer"
                 >
-                  <Pencil className="h-3 w-3" strokeWidth={2.2} />
+                  Edit
                 </button>
               )}
             </div>
 
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <p className="text-base font-semibold text-[var(--text-primary)] truncate">
-                  {account.name || 'Offline Profile'}
-                </p>
-                {!isGuest && account.emailVerified && (
-                  <span
-                    title="Verified Email"
-                    className="inline-flex items-center gap-1 rounded-full bg-[#34A853]/12 px-2 py-0.5 text-[11px] font-medium text-[#2E7D32] dark:text-[#81C995] shrink-0"
-                  >
-                    <CheckCircle2 className="h-3 w-3" strokeWidth={2.25} />
-                    Verified
-                  </span>
+            {isGuest ? (
+              <div className="mt-5 space-y-2.5">
+                <GoogleSignInButton onClick={signInGoogleAccount} loading={authLoading} />
+                {authError && (
+                  <p className="rounded-2xl bg-[#E45B5B]/12 border border-[#E45B5B]/25 px-3.5 py-2 text-xs text-[#C62828] dark:text-[#FCA5A5] select-text">
+                    {authError}
+                  </p>
                 )}
               </div>
-              <p className="text-xs sm:text-sm text-[var(--text-secondary)] truncate">
-                {isGuest ? 'Offline · Saved on this device' : account.email}
-              </p>
-              <p className="mt-1 text-xs text-[var(--text-secondary)] tabular-nums">
-                {activeNotes.length} notes · {folders.length} folders
-              </p>
-            </div>
-
-            {isGuest && (
-              <button
-                type="button"
-                onClick={openOfflineProfileEditor}
-                className="shrink-0 min-h-[34px] rounded-full border border-[var(--divider)] bg-[var(--bg-canvas)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors cursor-pointer"
-              >
-                Edit
-              </button>
-            )}
-          </div>
-
-          {isGuest ? (
-            <div className="pt-1 space-y-2.5 border-t border-[var(--divider)]">
-              <div className="pt-2">
-                <GoogleSignInButton onClick={signInGoogleAccount} loading={authLoading} />
-              </div>
-              {authError && (
-                <p className="rounded-xl bg-[#E45B5B]/10 border border-[#E45B5B]/25 px-3 py-2 text-xs text-[#C62828] dark:text-[#FCA5A5] select-text">
-                  {authError}
-                </p>
-              )}
-            </div>
-          ) : (
-            <div className="pt-3 border-t border-[var(--divider)]">
+            ) : (
               <button
                 type="button"
                 onClick={signOutGoogleAccount}
-                className="flex w-full min-h-[42px] items-center justify-center gap-2 rounded-xl border border-[var(--divider)] text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]/50 transition-colors cursor-pointer"
+                className="mt-5 flex w-full min-h-[50px] items-center justify-center gap-2.5 rounded-full bg-[var(--bg-card)]/92 dark:bg-[var(--bg-card)] border border-[var(--divider)]/80 shadow-[0_2px_10px_rgba(0,0,0,0.03)] text-[15px] font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-card)] active:scale-[0.99] transition-all cursor-pointer"
               >
-                <LogOut className="h-4 w-4" strokeWidth={1.85} />
-                Sign Out
+                <LogOut className="h-[19px] w-[19px] text-[var(--accent-primary)]" strokeWidth={2} />
+                <span>Sign Out</span>
               </button>
-            </div>
-          )}
-        </div>
-
-        {/* Archived & Trash */}
-        <div>
-          <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
-            More Notes
-          </h2>
-          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
-            <button
-              type="button"
-              onClick={() => navigate('archive')}
-              className="flex w-full min-h-[64px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3.5 min-w-0 flex-1">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--bg-subtle)] text-[var(--text-secondary)]">
-                  <Archive className="h-[18px] w-[18px]" strokeWidth={1.85} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                    Archived
-                  </span>
-                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    Saved away from Home
-                  </span>
-                </span>
-              </span>
-              <span className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-[var(--text-secondary)] tabular-nums">
-                <span>{archivedNotes.length}</span>
-                <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate('trash')}
-              className="flex w-full min-h-[64px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3.5 min-w-0 flex-1">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E45B5B]/12 text-[#E45B5B]">
-                  <Trash2 className="h-[18px] w-[18px]" strokeWidth={1.85} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[14.5px] font-semibold text-[#E45B5B] leading-snug truncate">
-                    Trash
-                  </span>
-                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    Kept for 60 days
-                  </span>
-                </span>
-              </span>
-              <span className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-[var(--text-secondary)] tabular-nums">
-                <span>{trashedNotes.length}</span>
-                <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
-              </span>
-            </button>
+            )}
           </div>
         </div>
 
-        {/* Theme & Lock */}
-        <div>
-          <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
-            Theme &amp; Lock
-          </h2>
-          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
-            <button
-              type="button"
-              onClick={() => navigate('appearance')}
-              className="flex w-full min-h-[64px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3.5 min-w-0 flex-1">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                  <Moon className="h-[18px] w-[18px]" strokeWidth={1.85} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                    Theme
-                  </span>
-                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    {themeLabel}
-                  </span>
-                </span>
-              </span>
-              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
-            </button>
-
-            <button
-              type="button"
-              onClick={handleNotePinClick}
-              className="flex w-full min-h-[64px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3.5 min-w-0 flex-1">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                  <Lock className="h-[18px] w-[18px]" strokeWidth={1.85} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                    Note Lock
-                  </span>
-                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    {noteLockMethod === 'fingerprint'
-                      ? biometryLabel
-                      : noteLockMethod === 'pin' && notePin
-                      ? '4-Digit PIN'
-                      : 'Off'}
-                  </span>
-                </span>
-              </span>
-              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate('text-tools')}
-              className="flex w-full min-h-[64px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3.5 min-w-0 flex-1">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                  <SlidersHorizontal className="h-[18px] w-[18px]" strokeWidth={1.85} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                    Text Tools
-                  </span>
-                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5 tabular-nums">
-                    {selectedToolsCount} / {MAX_SELECTED_TEXT_TOOLS} tools
-                  </span>
-                </span>
-              </span>
-              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
-            </button>
-          </div>
-        </div>
-
-        {/* Backup */}
-        <div>
-          <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
-            Backup
-          </h2>
-          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
-            <button
-              type="button"
-              disabled={backingUpFormat !== null}
-              onClick={() => {
-                void handleBackUpNow('pdf');
-              }}
-              className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 disabled:opacity-60 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3.5 min-w-0 flex-1">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                  {backingUpFormat === 'pdf' ? (
-                    <Loader2 className="h-[18px] w-[18px] animate-spin" />
-                  ) : (
-                    <FileDown className="h-[18px] w-[18px]" strokeWidth={1.85} />
-                  )}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                    Back Up Now PDF
-                  </span>
-                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    {backingUpFormat === 'pdf' ? 'Creating PDF backup...' : 'Save all notes as PDF'}
-                  </span>
-                </span>
-              </span>
-              <span className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-[var(--text-secondary)]">
-                <span>ZIP</span>
-                <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              disabled={backingUpFormat !== null}
-              onClick={() => {
-                void handleBackUpNow('text');
-              }}
-              className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 disabled:opacity-60 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3.5 min-w-0 flex-1">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                  {backingUpFormat === 'text' ? (
-                    <Loader2 className="h-[18px] w-[18px] animate-spin" />
-                  ) : (
-                    <FileText className="h-[18px] w-[18px]" strokeWidth={1.85} />
-                  )}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                    Back Up Now TEXT
-                  </span>
-                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    {backingUpFormat === 'text' ? 'Creating text backup...' : 'Save all notes as text'}
-                  </span>
-                </span>
-              </span>
-              <span className="flex items-center gap-1.5 shrink-0 text-xs font-medium text-[var(--text-secondary)]">
-                <span>ZIP</span>
-                <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {/* Permissions */}
-        <div>
-          <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
-            Permissions
-          </h2>
-          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
-            <button
-              type="button"
-              disabled={permBusy !== null}
-              onClick={() => {
-                void handleRequestCameraPermission();
-              }}
-              className="flex w-full min-h-[64px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 disabled:opacity-60 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3.5 min-w-0 flex-1">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                  {permBusy === 'camera' ? (
-                    <Loader2 className="h-[18px] w-[18px] animate-spin" />
-                  ) : (
-                    <Camera className="h-[18px] w-[18px]" strokeWidth={1.85} />
-                  )}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                    Camera
-                  </span>
-                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    Take photos &amp; scan text
-                  </span>
-                </span>
-              </span>
-              <span className="flex items-center gap-1.5 shrink-0">
-                {renderPermissionBadge(cameraPerm)}
-                <ChevronRight className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.75} />
-              </span>
-            </button>
-
-            <button
-              type="button"
-              disabled={permBusy !== null}
-              onClick={() => {
-                void handleRequestMicPermission();
-              }}
-              className="flex w-full min-h-[64px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 disabled:opacity-60 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3.5 min-w-0 flex-1">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                  {permBusy === 'microphone' ? (
-                    <Loader2 className="h-[18px] w-[18px] animate-spin" />
-                  ) : (
-                    <Mic className="h-[18px] w-[18px]" strokeWidth={1.85} />
-                  )}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                    Microphone
-                  </span>
-                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    Voice typing in notes
-                  </span>
-                </span>
-              </span>
-              <span className="flex items-center gap-1.5 shrink-0">
-                {renderPermissionBadge(micPerm)}
-                <ChevronRight className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.75} />
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {/* App & Support */}
-        <div>
-          <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
-            App &amp; Support
-          </h2>
-          <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] divide-y divide-[var(--divider)] overflow-hidden">
-            <button
-              type="button"
-              onClick={() => navigate('help')}
-              className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3.5 min-w-0 flex-1">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                  <HelpCircle className="h-[18px] w-[18px]" strokeWidth={1.85} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                    Help &amp; Support
-                  </span>
-                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    Help, privacy &amp; rules
-                  </span>
-                </span>
-              </span>
-              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate('about')}
-              className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-3.5 min-w-0 flex-1">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                  <Info className="h-[18px] w-[18px]" strokeWidth={1.85} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                    About App
-                  </span>
-                  <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                    Version &amp; updates
-                  </span>
-                </span>
-              </span>
-              <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
-            </button>
-          </div>
-        </div>
-
-        {isAdmin && (
+        {/* Open Flat Settings List */}
+        <section className="px-4 sm:px-7 pt-5 space-y-5">
+          {/* More Options */}
           <div>
-            <h2 className="px-1 mb-2 text-xs font-semibold text-[var(--text-secondary)]">
-              Admin
+            <h2 className="px-2 mb-2 text-[13px] font-semibold text-[var(--text-secondary)]">
+              More Options
             </h2>
-            <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--card-border)] overflow-hidden">
+            <div className="space-y-0.5">
               <button
                 type="button"
-                onClick={() => navigate('admin')}
-                className="flex w-full min-h-[66px] items-center justify-between gap-3 px-4 py-3 text-left hover:bg-[var(--bg-subtle)]/45 transition-colors cursor-pointer"
+                onClick={() => navigate('archive')}
+                className="flex w-full min-h-[64px] items-center justify-between gap-3.5 rounded-2xl px-2 py-2.5 text-left hover:bg-[var(--bg-subtle)]/55 active:bg-[var(--bg-subtle)]/80 transition-colors cursor-pointer"
               >
-                <span className="flex items-center gap-3.5 min-w-0 flex-1">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
-                    <ShieldCheck className="h-[18px] w-[18px]" strokeWidth={1.9} />
+                <span className="flex items-center gap-4 min-w-0 flex-1">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    <Archive className="h-[20px] w-[20px]" strokeWidth={1.85} />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[14.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
-                      Admin Panel
+                    <span className="block text-[15.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                      Archived
                     </span>
-                    <span className="block text-xs text-[var(--text-secondary)] leading-snug truncate mt-0.5">
-                      Controls, users &amp; announcements
+                    <span className="block text-[13px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                      Saved away from Home
                     </span>
                   </span>
                 </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-[var(--text-secondary)]" strokeWidth={1.75} />
+                <span className="flex items-center gap-2 shrink-0 text-[14px] font-medium text-[var(--text-secondary)] tabular-nums">
+                  <span>{archivedNotes.length}</span>
+                  <ChevronRight className="h-[18px] w-[18px] text-[var(--text-secondary)]/80" strokeWidth={1.85} />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('trash')}
+                className="flex w-full min-h-[64px] items-center justify-between gap-3.5 rounded-2xl px-2 py-2.5 text-left hover:bg-[var(--bg-subtle)]/55 active:bg-[var(--bg-subtle)]/80 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-4 min-w-0 flex-1">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#E45B5B]/10 text-[#E45B5B]">
+                    <Trash2 className="h-[20px] w-[20px]" strokeWidth={1.85} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15.5px] font-semibold text-[#E45B5B] leading-snug truncate">
+                      Trash
+                    </span>
+                    <span className="block text-[13px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                      Kept for 60 days
+                    </span>
+                  </span>
+                </span>
+                <span className="flex items-center gap-2 shrink-0 text-[14px] font-medium text-[var(--text-secondary)] tabular-nums">
+                  <span>{trashedNotes.length}</span>
+                  <ChevronRight className="h-[18px] w-[18px] text-[var(--text-secondary)]/80" strokeWidth={1.85} />
+                </span>
               </button>
             </div>
-          </div>
-        )}
+            <div className="my-3 border-t border-[var(--divider)]/85 mx-2" />
+            <div className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => navigate('appearance')}
+                className="flex w-full min-h-[64px] items-center justify-between gap-3.5 rounded-2xl px-2 py-2.5 text-left hover:bg-[var(--bg-subtle)]/55 active:bg-[var(--bg-subtle)]/80 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-4 min-w-0 flex-1">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    <Moon className="h-[20px] w-[20px]" strokeWidth={1.85} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                      Theme
+                    </span>
+                    <span className="block text-[13px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                      {themeLabel}
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight className="h-[18px] w-[18px] shrink-0 text-[var(--text-secondary)]/80" strokeWidth={1.85} />
+              </button>
 
-        <p className="pt-2 pb-2 text-center text-xs text-[var(--text-secondary)] tabular-nums">
-          {APP_CONFIG.appName} · v{appVersion}
-        </p>
-      </section>
+              <button
+                type="button"
+                onClick={handleNotePinClick}
+                className="flex w-full min-h-[64px] items-center justify-between gap-3.5 rounded-2xl px-2 py-2.5 text-left hover:bg-[var(--bg-subtle)]/55 active:bg-[var(--bg-subtle)]/80 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-4 min-w-0 flex-1">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    <Lock className="h-[20px] w-[20px]" strokeWidth={1.85} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                      Note Lock
+                    </span>
+                    <span className="block text-[13px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                      {noteLockMethod === 'fingerprint'
+                        ? biometryLabel
+                        : noteLockMethod === 'pin' && notePin
+                        ? '4-Digit PIN'
+                        : 'Off'}
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight className="h-[18px] w-[18px] shrink-0 text-[var(--text-secondary)]/80" strokeWidth={1.85} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('text-tools')}
+                className="flex w-full min-h-[64px] items-center justify-between gap-3.5 rounded-2xl px-2 py-2.5 text-left hover:bg-[var(--bg-subtle)]/55 active:bg-[var(--bg-subtle)]/80 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-4 min-w-0 flex-1">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    <SlidersHorizontal className="h-[20px] w-[20px]" strokeWidth={1.85} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                      Text Tools
+                    </span>
+                    <span className="block text-[13px] text-[var(--text-secondary)] leading-snug truncate mt-0.5 tabular-nums">
+                      {selectedToolsCount} / {MAX_SELECTED_TEXT_TOOLS} tools
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight className="h-[18px] w-[18px] shrink-0 text-[var(--text-secondary)]/80" strokeWidth={1.85} />
+              </button>
+              <button
+                type="button"
+                disabled={backingUpFormat !== null}
+                onClick={() => {
+                  void handleBackUpNow('pdf');
+                }}
+                className="flex w-full min-h-[64px] items-center justify-between gap-3.5 rounded-2xl px-2 py-2.5 text-left hover:bg-[var(--bg-subtle)]/55 active:bg-[var(--bg-subtle)]/80 disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-4 min-w-0 flex-1">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    {backingUpFormat === 'pdf' ? (
+                      <Loader2 className="h-[20px] w-[20px] animate-spin" />
+                    ) : (
+                      <FileDown className="h-[20px] w-[20px]" strokeWidth={1.85} />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                      Back Up Now PDF
+                    </span>
+                    <span className="block text-[13px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                      {backingUpFormat === 'pdf' ? 'Creating PDF backup...' : 'Save all notes as PDF'}
+                    </span>
+                  </span>
+                </span>
+                <span className="flex items-center gap-2 shrink-0 text-[13px] font-medium text-[var(--text-secondary)]">
+                  <span>ZIP</span>
+                  <ChevronRight className="h-[18px] w-[18px] text-[var(--text-secondary)]/80" strokeWidth={1.85} />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={backingUpFormat !== null}
+                onClick={() => {
+                  void handleBackUpNow('text');
+                }}
+                className="flex w-full min-h-[64px] items-center justify-between gap-3.5 rounded-2xl px-2 py-2.5 text-left hover:bg-[var(--bg-subtle)]/55 active:bg-[var(--bg-subtle)]/80 disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-4 min-w-0 flex-1">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    {backingUpFormat === 'text' ? (
+                      <Loader2 className="h-[20px] w-[20px] animate-spin" />
+                    ) : (
+                      <FileText className="h-[20px] w-[20px]" strokeWidth={1.85} />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                      Back Up Now TEXT
+                    </span>
+                    <span className="block text-[13px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                      {backingUpFormat === 'text' ? 'Creating text backup...' : 'Save all notes as text'}
+                    </span>
+                  </span>
+                </span>
+                <span className="flex items-center gap-2 shrink-0 text-[13px] font-medium text-[var(--text-secondary)]">
+                  <span>ZIP</span>
+                  <ChevronRight className="h-[18px] w-[18px] text-[var(--text-secondary)]/80" strokeWidth={1.85} />
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={permBusy !== null}
+                onClick={() => {
+                  void handleRequestCameraPermission();
+                }}
+                className="flex w-full min-h-[64px] items-center justify-between gap-3.5 rounded-2xl px-2 py-2.5 text-left hover:bg-[var(--bg-subtle)]/55 active:bg-[var(--bg-subtle)]/80 disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-4 min-w-0 flex-1">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    {permBusy === 'camera' ? (
+                      <Loader2 className="h-[20px] w-[20px] animate-spin" />
+                    ) : (
+                      <Camera className="h-[20px] w-[20px]" strokeWidth={1.85} />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                      Camera
+                    </span>
+                    <span className="block text-[13px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                      Take photos &amp; scan text
+                    </span>
+                  </span>
+                </span>
+                <span className="flex items-center gap-2 shrink-0">
+                  {renderPermissionBadge(cameraPerm)}
+                  <ChevronRight className="h-[18px] w-[18px] text-[var(--text-secondary)]/80" strokeWidth={1.85} />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={permBusy !== null}
+                onClick={() => {
+                  void handleRequestMicPermission();
+                }}
+                className="flex w-full min-h-[64px] items-center justify-between gap-3.5 rounded-2xl px-2 py-2.5 text-left hover:bg-[var(--bg-subtle)]/55 active:bg-[var(--bg-subtle)]/80 disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-4 min-w-0 flex-1">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    {permBusy === 'microphone' ? (
+                      <Loader2 className="h-[20px] w-[20px] animate-spin" />
+                    ) : (
+                      <Mic className="h-[20px] w-[20px]" strokeWidth={1.85} />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                      Microphone
+                    </span>
+                    <span className="block text-[13px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                      Voice typing in notes
+                    </span>
+                  </span>
+                </span>
+                <span className="flex items-center gap-2 shrink-0">
+                  {renderPermissionBadge(micPerm)}
+                  <ChevronRight className="h-[18px] w-[18px] text-[var(--text-secondary)]/80" strokeWidth={1.85} />
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('help')}
+                className="flex w-full min-h-[64px] items-center justify-between gap-3.5 rounded-2xl px-2 py-2.5 text-left hover:bg-[var(--bg-subtle)]/55 active:bg-[var(--bg-subtle)]/80 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-4 min-w-0 flex-1">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    <HelpCircle className="h-[20px] w-[20px]" strokeWidth={1.85} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                      Help &amp; Support
+                    </span>
+                    <span className="block text-[13px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                      Help, privacy &amp; rules
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight className="h-[18px] w-[18px] shrink-0 text-[var(--text-secondary)]/80" strokeWidth={1.85} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('about')}
+                className="flex w-full min-h-[64px] items-center justify-between gap-3.5 rounded-2xl px-2 py-2.5 text-left hover:bg-[var(--bg-subtle)]/55 active:bg-[var(--bg-subtle)]/80 transition-colors cursor-pointer"
+              >
+                <span className="flex items-center gap-4 min-w-0 flex-1">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                    <Info className="h-[20px] w-[20px]" strokeWidth={1.85} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[15.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                      About App
+                    </span>
+                    <span className="block text-[13px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                      Version &amp; updates
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight className="h-[18px] w-[18px] shrink-0 text-[var(--text-secondary)]/80" strokeWidth={1.85} />
+              </button>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => navigate('admin')}
+                  className="flex w-full min-h-[64px] items-center justify-between gap-3.5 rounded-2xl px-2 py-2.5 text-left hover:bg-[var(--bg-subtle)]/55 active:bg-[var(--bg-subtle)]/80 transition-colors cursor-pointer"
+                >
+                  <span className="flex items-center gap-4 min-w-0 flex-1">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                      <ShieldCheck className="h-[20px] w-[20px]" strokeWidth={1.9} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[15.5px] font-semibold text-[var(--text-primary)] leading-snug truncate">
+                        Admin Panel
+                      </span>
+                      <span className="block text-[13px] text-[var(--text-secondary)] leading-snug truncate mt-0.5">
+                        Controls, users &amp; announcements
+                      </span>
+                    </span>
+                  </span>
+                  <ChevronRight className="h-[18px] w-[18px] shrink-0 text-[var(--text-secondary)]/80" strokeWidth={1.85} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <p className="pt-2 pb-2 text-center text-xs text-[var(--text-secondary)] tabular-nums">
+            {APP_CONFIG.appName} · v{appVersion}
+          </p>
+        </section>
+      </div>
 
       <InfoSheetDialog
         open={pinSheetOpen}
