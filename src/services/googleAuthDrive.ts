@@ -262,6 +262,14 @@ export async function signOutGoogle(): Promise<void> {
   }
 }
 
+export function getCachedDriveAccessToken(): string | null {
+  return cachedAccessToken;
+}
+
+export function hasDriveAccessToken(): boolean {
+  return Boolean(cachedAccessToken);
+}
+
 export async function ensureDriveAccessToken(forceRefresh = false): Promise<string> {
   if (!forceRefresh && cachedAccessToken) return cachedAccessToken;
   const { accessToken } = await signInWithGoogle(forceRefresh, true);
@@ -269,6 +277,158 @@ export async function ensureDriveAccessToken(forceRefresh = false): Promise<stri
     throw new Error('Could not obtain Google Drive access token');
   }
   return accessToken;
+}
+
+export interface DriveBackupFileMeta {
+  id: string;
+  modifiedTime?: string;
+}
+
+export async function findDriveBackupFile(
+  accessToken: string,
+  fileName: string
+): Promise<DriveBackupFileMeta | null> {
+  const safeName = fileName.replace(/'/g, "\\'").trim();
+  if (!safeName) return null;
+
+  const query = encodeURIComponent(`name='${safeName}' and trashed=false`);
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${query}&spaces=drive&orderBy=modifiedTime%20desc&fields=files(id,modifiedTime)&pageSize=1`,
+    {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    }
+  );
+
+  if (!res.ok) {
+    const errInfo = await extractDriveApiError(res, 'Drive backup lookup failed');
+    if (errInfo.isAuthOrScopeError) {
+      cachedAccessToken = null;
+      throw new Error('AUTH_EXPIRED');
+    }
+    throw new Error(errInfo.message);
+  }
+
+  const json = (await res.json()) as { files?: Array<{ id?: string; modifiedTime?: string }> };
+  const first = json.files?.[0];
+  if (!first?.id) return null;
+  return { id: first.id, modifiedTime: first.modifiedTime };
+}
+
+export async function downloadDriveBackupJson<T>(
+  fileName: string,
+  explicitAccessToken?: string
+): Promise<{ fileId: string; modifiedTime?: string; data: T } | null> {
+  const token = explicitAccessToken || cachedAccessToken;
+  if (!token) return null;
+
+  const meta = await findDriveBackupFile(token, fileName);
+  if (!meta) return null;
+
+  const res = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(meta.id)}?alt=media`,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+
+  if (res.status === 404) {
+    return null;
+  }
+
+  if (!res.ok) {
+    const errInfo = await extractDriveApiError(res, 'Drive backup download failed');
+    if (errInfo.isAuthOrScopeError) {
+      cachedAccessToken = null;
+      throw new Error('AUTH_EXPIRED');
+    }
+    throw new Error(errInfo.message);
+  }
+
+  const text = await res.text();
+  if (!text.trim()) return null;
+
+  const data = JSON.parse(text) as T;
+  return { fileId: meta.id, modifiedTime: meta.modifiedTime, data };
+}
+
+export async function upsertDriveBackupJson(
+  fileName: string,
+  data: unknown,
+  options?: { fileId?: string | null; accessToken?: string }
+): Promise<{ fileId: string; modifiedTime: string }> {
+  const token = options?.accessToken || cachedAccessToken;
+  if (!token) {
+    throw new Error('NO_TOKEN');
+  }
+
+  const serialized = JSON.stringify(data);
+
+  const sendMultipart = async (targetFileId: string | null) => {
+    const metadata: { name: string; mimeType: string } = {
+      name: fileName,
+      mimeType: 'application/json',
+    };
+    const boundary = `note_sync_${Date.now().toString(36)}`;
+    const body = new Blob(
+      [
+        `--${boundary}\r\n`,
+        `Content-Type: application/json; charset=UTF-8\r\n\r\n`,
+        `${JSON.stringify(metadata)}\r\n`,
+        `--${boundary}\r\n`,
+        `Content-Type: application/json; charset=UTF-8\r\n\r\n`,
+        serialized,
+        `\r\n--${boundary}--`,
+      ],
+      { type: `multipart/related; boundary=${boundary}` }
+    );
+
+    const url = targetFileId
+      ? `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(
+          targetFileId
+        )}?uploadType=multipart&fields=id,modifiedTime`
+      : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime';
+
+    return fetch(url, {
+      method: targetFileId ? 'PATCH' : 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body,
+    });
+  };
+
+  let targetFileId = options?.fileId || null;
+  if (!targetFileId) {
+    const existing = await findDriveBackupFile(token, fileName);
+    targetFileId = existing?.id || null;
+  }
+
+  let res = await sendMultipart(targetFileId);
+
+  // If the cached Drive file ID was deleted manually in Drive, recreate it cleanly.
+  if (targetFileId && res.status === 404) {
+    res = await sendMultipart(null);
+  }
+
+  if (!res.ok) {
+    const errInfo = await extractDriveApiError(res, 'Drive backup sync failed');
+    if (errInfo.isAuthOrScopeError) {
+      cachedAccessToken = null;
+      throw new Error('AUTH_EXPIRED');
+    }
+    throw new Error(errInfo.message);
+  }
+
+  const json = (await res.json()) as { id?: string; modifiedTime?: string };
+  return {
+    fileId: json.id || targetFileId || '',
+    modifiedTime: json.modifiedTime || new Date().toISOString(),
+  };
 }
 
 async function extractDriveApiError(res: Response, fallback: string): Promise<{

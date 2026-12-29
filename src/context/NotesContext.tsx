@@ -35,9 +35,13 @@ import {
   isTrashExpired,
 } from '../utils/noteHelpers';
 import {
+  downloadDriveBackupJson,
+  getCachedDriveAccessToken,
+  hasDriveAccessToken,
   initFirebaseAuth,
   signInWithGoogle,
   signOutGoogle,
+  upsertDriveBackupJson,
 } from '../services/googleAuthDrive';
 import {
   checkBiometricAvailability,
@@ -56,7 +60,7 @@ import {
   MAX_SELECTED_TEXT_TOOLS,
   loadCachedTextToolsConfig,
   loadSelectedTextTools,
-  saveSelectedTextTools,
+  normalizeSelectedTextTools,
   saveTextToolsConfig,
   subscribeTextToolsConfig,
 } from '../services/textToolsService';
@@ -67,8 +71,16 @@ import {
   subscribeAppControlsConfig,
 } from '../services/appControlsService';
 
-const STORAGE_KEY = 'notes_app_state_v2';
+const LEGACY_STORAGE_KEY = 'notes_app_state_v2';
+const LEGACY_MIGRATED_KEY = 'notes_legacy_migrated_v1';
+const WORKSPACE_STORAGE_PREFIX = 'notes_workspace_v1:';
+const ACTIVE_WORKSPACE_KEY = 'notes_active_workspace_v1';
+const HAS_ONBOARDED_KEY = 'notes_has_onboarded_v1';
 const OFFLINE_PROFILE_KEY = 'notes_offline_profile_v1';
+const DRIVE_SYNC_DEBOUNCE_MS = 2500;
+const DRIVE_SIGNOUT_FLUSH_TIMEOUT_MS = 4000;
+
+type WorkspaceKey = 'offline' | `uid:${string}`;
 
 interface OfflineProfileData {
   name: string;
@@ -110,17 +122,100 @@ function buildOfflineAccount(profile?: OfflineProfileData): UserAccount {
   };
 }
 
-interface PersistedState {
+interface WorkspaceSnapshot {
+  version: 1;
   notes: Note[];
   folders: Folder[];
   theme: ThemePreference;
   noteFontSize: NoteFontSize;
   notePin: string | null;
   noteLockMethod: NoteLockMethod;
-  account: UserAccount;
   recentSearches: string[];
-  hasOnboarded: boolean;
+  selectedTextTools: TextToolId[];
   seededDefaultStoryV1: boolean;
+  updatedAt: string;
+  driveFileId?: string | null;
+  lastSyncedAt?: string | null;
+}
+
+interface LegacyPersistedState {
+  notes?: Note[];
+  folders?: Folder[];
+  theme?: ThemePreference;
+  noteFontSize?: NoteFontSize;
+  notePin?: string | null;
+  noteLockMethod?: NoteLockMethod;
+  account?: UserAccount;
+  recentSearches?: string[];
+  hasOnboarded?: boolean;
+  seededDefaultStoryV1?: boolean;
+}
+
+interface DriveBackupPayload {
+  version: number;
+  app?: string;
+  updatedAt?: string;
+  notes?: Note[];
+  folders?: Folder[];
+  theme?: ThemePreference;
+  noteFontSize?: NoteFontSize;
+  notePin?: string | null;
+  noteLockMethod?: NoteLockMethod;
+  recentSearches?: string[];
+  selectedTextTools?: TextToolId[];
+}
+
+function getWorkspaceStorageKey(workspaceKey: WorkspaceKey): string {
+  return `${WORKSPACE_STORAGE_PREFIX}${workspaceKey}`;
+}
+
+function getWorkspaceKeyForAccount(acc: Pick<UserAccount, 'uid' | 'isGuest'>): WorkspaceKey {
+  if (acc.isGuest === false && acc.uid) {
+    return `uid:${acc.uid}`;
+  }
+  return 'offline';
+}
+
+function readStoredHasOnboarded(): boolean {
+  try {
+    return localStorage.getItem(HAS_ONBOARDED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeStoredHasOnboarded(value: boolean): void {
+  try {
+    if (value) {
+      localStorage.setItem(HAS_ONBOARDED_KEY, '1');
+    } else {
+      localStorage.removeItem(HAS_ONBOARDED_KEY);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function saveActiveWorkspaceKey(workspaceKey: WorkspaceKey): void {
+  try {
+    localStorage.setItem(ACTIVE_WORKSPACE_KEY, workspaceKey);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function saveWorkspaceSnapshot(workspaceKey: WorkspaceKey, snapshot: WorkspaceSnapshot): void {
+  try {
+    localStorage.setItem(getWorkspaceStorageKey(workspaceKey), JSON.stringify(snapshot));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function parseTimestampMs(iso: string | null | undefined): number {
+  if (!iso) return 0;
+  const parsed = Date.parse(iso);
+  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function ensureSystemFolders(folders: Folder[]): Folder[] {
@@ -245,126 +340,218 @@ interface NotesContextValue {
   dismissToast: () => void;
 }
 
-const defaultPersistedState: PersistedState = {
-  notes: INITIAL_NOTES,
-  folders: DEFAULT_FOLDERS,
-  theme: 'system',
-  noteFontSize: NOTE_FONT_SIZE_DEFAULT,
-  notePin: null,
-  noteLockMethod: null,
-  account: INITIAL_ACCOUNT,
-  recentSearches: INITIAL_RECENT_SEARCHES,
-  hasOnboarded: false,
-  seededDefaultStoryV1: true,
-};
+function buildDefaultWorkspaceSnapshot(workspaceKey: WorkspaceKey): WorkspaceSnapshot {
+  const isGoogleWorkspace = workspaceKey.startsWith('uid:');
+  return {
+    version: 1,
+    // Google accounts start clean so another user's starter/local notes never appear to leak in.
+    notes: isGoogleWorkspace ? [] : [...INITIAL_NOTES],
+    folders: ensureSystemFolders([...DEFAULT_FOLDERS]),
+    theme: 'system',
+    noteFontSize: NOTE_FONT_SIZE_DEFAULT,
+    notePin: null,
+    noteLockMethod: null,
+    recentSearches: [...INITIAL_RECENT_SEARCHES],
+    selectedTextTools: [...DEFAULT_SELECTED_TEXT_TOOLS],
+    seededDefaultStoryV1: true,
+    updatedAt: '',
+    driveFileId: null,
+    lastSyncedAt: null,
+  };
+}
 
-function loadInitialState(): PersistedState {
+function normalizeWorkspaceSnapshot(
+  raw: (Partial<Omit<WorkspaceSnapshot, 'version'>> & Partial<DriveBackupPayload>) | null | undefined,
+  workspaceKey: WorkspaceKey,
+  options?: { allowStorySeed?: boolean }
+): WorkspaceSnapshot {
+  const fallback = buildDefaultWorkspaceSnapshot(workspaceKey);
+  if (!raw || typeof raw !== 'object') {
+    return fallback;
+  }
+
+  const rawFolders: Folder[] = Array.isArray(raw.folders)
+    ? [...raw.folders]
+    : [...fallback.folders];
+  const loadedFolders = ensureSystemFolders(rawFolders);
+  const loadedNotes: Note[] = Array.isArray(raw.notes)
+    ? [...raw.notes]
+    : [...fallback.notes];
+
+  if (options?.allowStorySeed && workspaceKey === 'offline' && !raw.seededDefaultStoryV1) {
+    const existingMyNotesFolder = loadedFolders.find(
+      (f) =>
+        f.id === DEFAULT_MY_NOTES_FOLDER_ID ||
+        f.name.trim().toLowerCase() === 'my notes'
+    );
+    const targetFolderId = existingMyNotesFolder
+      ? existingMyNotesFolder.id
+      : DEFAULT_MY_NOTES_FOLDER_ID;
+    if (!existingMyNotesFolder) {
+      loadedFolders.unshift(DEFAULT_FOLDERS[0]);
+    }
+    if (!loadedNotes.some((n) => n.id === FEATURED_STORY_NOTE_ID)) {
+      loadedNotes.unshift(createFeaturedStoryNote(targetFolderId));
+    }
+  }
+
+  const fallbackNow = Date.now();
+  const fallbackIso = new Date(fallbackNow).toISOString();
+  const cleanedNotes: Note[] = loadedNotes
+    .map((n) =>
+      n.isDeleted && !n.deletedAt
+        ? { ...n, deletedAt: n.updatedAt || fallbackIso }
+        : n
+    )
+    .filter((n) => !(n.isDeleted && isTrashExpired(n.deletedAt, fallbackNow)));
+
+  const normalizedPin = typeof raw.notePin === 'string' && raw.notePin ? raw.notePin : null;
+  const normalizedLockMethod: NoteLockMethod =
+    raw.noteLockMethod === 'pin' || raw.noteLockMethod === 'fingerprint'
+      ? raw.noteLockMethod
+      : raw.noteLockMethod === null
+      ? null
+      : normalizedPin
+      ? 'pin'
+      : null;
+
+  return {
+    version: 1,
+    notes: cleanedNotes,
+    folders: loadedFolders,
+    theme:
+      raw.theme === 'light' ||
+      raw.theme === 'sage' ||
+      raw.theme === 'dark' ||
+      raw.theme === 'system'
+        ? raw.theme
+        : 'system',
+    noteFontSize: normalizeNoteFontSize(raw.noteFontSize),
+    notePin: normalizedPin,
+    noteLockMethod: normalizedLockMethod,
+    recentSearches: Array.isArray(raw.recentSearches) ? [...raw.recentSearches] : [],
+    selectedTextTools: Array.isArray(raw.selectedTextTools)
+      ? normalizeSelectedTextTools(raw.selectedTextTools)
+      : [...DEFAULT_SELECTED_TEXT_TOOLS],
+    seededDefaultStoryV1: true,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
+    driveFileId: typeof raw.driveFileId === 'string' ? raw.driveFileId : null,
+    lastSyncedAt: typeof raw.lastSyncedAt === 'string' ? raw.lastSyncedAt : null,
+  };
+}
+
+function loadWorkspaceSnapshot(workspaceKey: WorkspaceKey): WorkspaceSnapshot {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(getWorkspaceStorageKey(workspaceKey));
     if (!raw) {
-      return {
-        ...defaultPersistedState,
-      };
+      return buildDefaultWorkspaceSnapshot(workspaceKey);
     }
-    const parsed = JSON.parse(raw) as Partial<PersistedState>;
-
-    const rawLoadedFolders: Folder[] = Array.isArray(parsed.folders)
-      ? [...parsed.folders]
-      : [...defaultPersistedState.folders];
-    const loadedFolders: Folder[] = ensureSystemFolders(rawLoadedFolders);
-    const loadedNotes: Note[] = Array.isArray(parsed.notes)
-      ? [...parsed.notes]
-      : [...defaultPersistedState.notes];
-
-    if (!parsed.seededDefaultStoryV1) {
-      const existingMyNotesFolder = loadedFolders.find(
-        (f) =>
-          f.id === DEFAULT_MY_NOTES_FOLDER_ID ||
-          f.name.trim().toLowerCase() === 'my notes'
-      );
-      const targetFolderId = existingMyNotesFolder
-        ? existingMyNotesFolder.id
-        : DEFAULT_MY_NOTES_FOLDER_ID;
-      if (!existingMyNotesFolder) {
-        loadedFolders.unshift(DEFAULT_FOLDERS[0]);
-      }
-      if (!loadedNotes.some((n) => n.id === FEATURED_STORY_NOTE_ID)) {
-        loadedNotes.unshift(createFeaturedStoryNote(targetFolderId));
-      }
-    }
-
-    const fallbackNow = Date.now();
-    const fallbackIso = new Date(fallbackNow).toISOString();
-    const cleanedNotes: Note[] = loadedNotes
-      .map((n) =>
-        n.isDeleted && !n.deletedAt
-          ? { ...n, deletedAt: n.updatedAt || fallbackIso }
-          : n
-      )
-      .filter((n) => !(n.isDeleted && isTrashExpired(n.deletedAt, fallbackNow)));
-
-    return {
-      notes: cleanedNotes,
-      folders: loadedFolders,
-      theme:
-        parsed.theme === 'light' ||
-        parsed.theme === 'sage' ||
-        parsed.theme === 'dark' ||
-        parsed.theme === 'system'
-          ? parsed.theme
-          : 'system',
-      noteFontSize: normalizeNoteFontSize(parsed.noteFontSize),
-      notePin: typeof parsed.notePin === 'string' ? parsed.notePin : null,
-      noteLockMethod:
-        parsed.noteLockMethod === 'pin' || parsed.noteLockMethod === 'fingerprint'
-          ? parsed.noteLockMethod
-          : parsed.noteLockMethod === null
-          ? null
-          : typeof parsed.notePin === 'string' && parsed.notePin
-          ? 'pin'
-          : null,
-      account: (() => {
-        const saved = parsed.account;
-        const offlineFallback = buildOfflineAccount();
-        if (
-          !saved ||
-          (!saved.uid &&
-            saved.name === 'Riyad Islam' &&
-            saved.email === APP_CONFIG.adminEmail)
-        ) {
-          return offlineFallback;
-        }
-        const isGuest = saved.uid ? false : saved.isGuest !== false;
-        if (isGuest) {
-          const normalizedName =
-            !saved.name || saved.name === 'Guest Account'
-              ? offlineFallback.name
-              : saved.name;
-          return {
-            ...offlineFallback,
-            ...saved,
-            name: normalizedName,
-            photoUrl: saved.photoUrl || offlineFallback.photoUrl,
-            isGuest: true,
-          };
-        }
-        return {
-          ...defaultPersistedState.account,
-          ...saved,
-          isGuest: false,
-        };
-      })(),
-      recentSearches: Array.isArray(parsed.recentSearches)
-        ? parsed.recentSearches
-        : defaultPersistedState.recentSearches,
-      hasOnboarded: Boolean(parsed.hasOnboarded),
-      seededDefaultStoryV1: true,
-    };
+    const parsed = JSON.parse(raw) as Partial<WorkspaceSnapshot>;
+    return normalizeWorkspaceSnapshot(parsed, workspaceKey, {
+      allowStorySeed: workspaceKey === 'offline',
+    });
   } catch {
+    return buildDefaultWorkspaceSnapshot(workspaceKey);
+  }
+}
+
+function normalizeLegacyAccount(saved: UserAccount | undefined): UserAccount {
+  const offlineFallback = buildOfflineAccount();
+  if (
+    !saved ||
+    (!saved.uid &&
+      saved.name === 'Riyad Islam' &&
+      saved.email === APP_CONFIG.adminEmail)
+  ) {
+    return offlineFallback;
+  }
+  const isGuest = saved.uid ? false : saved.isGuest !== false;
+  if (isGuest) {
+    const normalizedName =
+      !saved.name || saved.name === 'Guest Account' ? offlineFallback.name : saved.name;
     return {
-      ...defaultPersistedState,
+      ...offlineFallback,
+      ...saved,
+      name: normalizedName,
+      photoUrl: saved.photoUrl || offlineFallback.photoUrl,
+      isGuest: true,
     };
   }
+  return {
+    ...INITIAL_ACCOUNT,
+    ...saved,
+    isGuest: false,
+  };
+}
+
+interface InitialBootstrap {
+  workspaceKey: WorkspaceKey;
+  snapshot: WorkspaceSnapshot;
+  account: UserAccount;
+  hasOnboarded: boolean;
+}
+
+function loadInitialBootstrap(): InitialBootstrap {
+  let hasOnboarded = readStoredHasOnboarded();
+
+  try {
+    const alreadyMigrated = localStorage.getItem(LEGACY_MIGRATED_KEY) === '1';
+    if (!alreadyMigrated) {
+      const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacyRaw) {
+        const legacyParsed = JSON.parse(legacyRaw) as LegacyPersistedState;
+        const legacyAccount = normalizeLegacyAccount(legacyParsed.account);
+        const targetKey = getWorkspaceKeyForAccount(legacyAccount);
+        const existingTarget = localStorage.getItem(getWorkspaceStorageKey(targetKey));
+
+        if (legacyParsed.hasOnboarded && !hasOnboarded) {
+          hasOnboarded = true;
+          writeStoredHasOnboarded(true);
+        }
+
+        if (!existingTarget) {
+          const migratedSnapshot = normalizeWorkspaceSnapshot(
+            {
+              notes: legacyParsed.notes,
+              folders: legacyParsed.folders,
+              theme: legacyParsed.theme,
+              noteFontSize: legacyParsed.noteFontSize,
+              notePin: legacyParsed.notePin,
+              noteLockMethod: legacyParsed.noteLockMethod,
+              recentSearches: legacyParsed.recentSearches,
+              selectedTextTools: loadSelectedTextTools(),
+              seededDefaultStoryV1: legacyParsed.seededDefaultStoryV1,
+              updatedAt: new Date().toISOString(),
+            },
+            targetKey,
+            { allowStorySeed: targetKey === 'offline' }
+          );
+          saveWorkspaceSnapshot(targetKey, migratedSnapshot);
+        }
+        saveActiveWorkspaceKey(targetKey);
+        localStorage.setItem(LEGACY_MIGRATED_KEY, '1');
+
+        return {
+          workspaceKey: targetKey,
+          snapshot: loadWorkspaceSnapshot(targetKey),
+          account: legacyAccount,
+          hasOnboarded,
+        };
+      }
+      localStorage.setItem(LEGACY_MIGRATED_KEY, '1');
+    }
+  } catch {
+    // Ignore legacy migration errors and proceed with isolated workspace load
+  }
+
+  // Never assume a cached Google uid is still signed in on boot; Firebase Auth will activate it immediately.
+  const bootKey: WorkspaceKey = 'offline';
+  return {
+    workspaceKey: bootKey,
+    snapshot: loadWorkspaceSnapshot(bootKey),
+    account: buildOfflineAccount(),
+    hasOnboarded,
+  };
 }
 
 interface HistoryEntry {
@@ -374,18 +561,27 @@ interface HistoryEntry {
   cursorTarget?: EditorCursorTarget | null;
 }
 
+const ACCOUNT_SCOPED_SCREENS = new Set<ScreenName>([
+  'note-details',
+  'edit-note',
+  'create-note',
+  'folder-details',
+]);
+
 const NotesContext = createContext<NotesContextValue | undefined>(undefined);
 
 export function NotesProvider({ children }: { children: React.ReactNode }) {
-  const [initial] = useState<PersistedState>(() => loadInitialState());
+  const [initial] = useState<InitialBootstrap>(() => loadInitialBootstrap());
 
-  const [notes, setNotes] = useState<Note[]>(initial.notes);
-  const [folders, setFolders] = useState<Folder[]>(initial.folders);
-  const [theme, setThemeState] = useState<ThemePreference>(initial.theme);
-  const [noteFontSize, setNoteFontSizeState] = useState<NoteFontSize>(initial.noteFontSize);
-  const [notePin, setNotePinState] = useState<string | null>(initial.notePin);
+  const [notes, setNotes] = useState<Note[]>(initial.snapshot.notes);
+  const [folders, setFolders] = useState<Folder[]>(initial.snapshot.folders);
+  const [theme, setThemeState] = useState<ThemePreference>(initial.snapshot.theme);
+  const [noteFontSize, setNoteFontSizeState] = useState<NoteFontSize>(
+    initial.snapshot.noteFontSize
+  );
+  const [notePin, setNotePinState] = useState<string | null>(initial.snapshot.notePin);
   const [noteLockMethod, setNoteLockMethodState] = useState<NoteLockMethod>(
-    initial.noteLockMethod
+    initial.snapshot.noteLockMethod
   );
   const [biometricSupported, setBiometricSupported] = useState<boolean>(false);
   const [biometryLabel, setBiometryLabel] = useState<string>('Fingerprint');
@@ -400,7 +596,9 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
   });
   const [account, setAccount] = useState<UserAccount>(initial.account);
-  const [recentSearches, setRecentSearches] = useState<string[]>(initial.recentSearches);
+  const [recentSearches, setRecentSearches] = useState<string[]>(
+    initial.snapshot.recentSearches
+  );
   const [hasOnboarded, setHasOnboarded] = useState<boolean>(initial.hasOnboarded);
   const [aboutConfig, setAboutConfig] = useState<AboutAppConfig>(() => loadCachedAboutConfig());
   const [aboutSyncError, setAboutSyncError] = useState<string | null>(null);
@@ -408,8 +606,8 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   const [textToolsConfig, setTextToolsConfig] = useState<TextToolsConfig>(() =>
     loadCachedTextToolsConfig()
   );
-  const [selectedTextTools, setSelectedTextTools] = useState<TextToolId[]>(() =>
-    loadSelectedTextTools()
+  const [selectedTextTools, setSelectedTextTools] = useState<TextToolId[]>(
+    initial.snapshot.selectedTextTools
   );
   const [textToolsSyncError, setTextToolsSyncError] = useState<string | null>(null);
   const [textToolsSaving, setTextToolsSaving] = useState(false);
@@ -439,6 +637,334 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   const ignoreNextPopRef = useRef(false);
   const lastExitPressRef = useRef(0);
 
+  const activeWorkspaceKeyRef = useRef<WorkspaceKey>(initial.workspaceKey);
+  const driveFileIdRef = useRef<string | null>(initial.snapshot.driveFileId || null);
+  const lastSyncedAtRef = useRef<string | null>(initial.snapshot.lastSyncedAt || null);
+  const workspaceUpdatedAtRef = useRef<string>(initial.snapshot.updatedAt || '');
+  const dirtyForDriveRef = useRef(false);
+  const skipNextPersistRef = useRef(true);
+  const driveSyncTimerRef = useRef<number | null>(null);
+  const driveSyncInFlightRef = useRef(false);
+  const drivePullInFlightForRef = useRef<string | null>(null);
+  const syncGenerationRef = useRef(0);
+
+  const latestWorkspaceDataRef = useRef({
+    notes,
+    folders,
+    theme,
+    noteFontSize,
+    notePin,
+    noteLockMethod,
+    recentSearches,
+    selectedTextTools,
+  });
+  latestWorkspaceDataRef.current = {
+    notes,
+    folders,
+    theme,
+    noteFontSize,
+    notePin,
+    noteLockMethod,
+    recentSearches,
+    selectedTextTools,
+  };
+
+  const buildCurrentSnapshot = useCallback(
+    (overrides?: Partial<WorkspaceSnapshot>): WorkspaceSnapshot => {
+      const data = latestWorkspaceDataRef.current;
+      return {
+        version: 1,
+        notes: data.notes,
+        folders: data.folders,
+        theme: data.theme,
+        noteFontSize: data.noteFontSize,
+        notePin: data.notePin,
+        noteLockMethod: data.noteLockMethod,
+        recentSearches: data.recentSearches,
+        selectedTextTools: data.selectedTextTools,
+        seededDefaultStoryV1: true,
+        updatedAt: workspaceUpdatedAtRef.current,
+        driveFileId: driveFileIdRef.current,
+        lastSyncedAt: lastSyncedAtRef.current,
+        ...overrides,
+      };
+    },
+    []
+  );
+
+  const buildDriveBackupPayload = useCallback(
+    (snapshot: WorkspaceSnapshot): DriveBackupPayload => ({
+      version: 1,
+      app: APP_CONFIG.appName,
+      updatedAt: snapshot.updatedAt || new Date().toISOString(),
+      notes: snapshot.notes,
+      folders: snapshot.folders,
+      theme: snapshot.theme,
+      noteFontSize: snapshot.noteFontSize,
+      notePin: snapshot.notePin,
+      noteLockMethod: snapshot.noteLockMethod,
+      recentSearches: snapshot.recentSearches,
+      selectedTextTools: snapshot.selectedTextTools,
+    }),
+    []
+  );
+
+  const clearScheduledDriveSync = useCallback(() => {
+    if (driveSyncTimerRef.current !== null) {
+      window.clearTimeout(driveSyncTimerRef.current);
+      driveSyncTimerRef.current = null;
+    }
+  }, []);
+
+  const pushWorkspaceToDrive = useCallback(
+    async (
+      workspaceKey: WorkspaceKey,
+      snapshot: WorkspaceSnapshot,
+      options?: { accessToken?: string; generation?: number; timeoutMs?: number }
+    ): Promise<boolean> => {
+      if (!workspaceKey.startsWith('uid:')) return false;
+      const token = options?.accessToken || getCachedDriveAccessToken();
+      if (!token) return false;
+      if (!snapshot.updatedAt) return false;
+
+      const gen = options?.generation ?? syncGenerationRef.current;
+      const uploadTask = upsertDriveBackupJson(
+        APP_CONFIG.backupFileName,
+        buildDriveBackupPayload(snapshot),
+        {
+          fileId: snapshot.driveFileId || null,
+          accessToken: token,
+        }
+      );
+
+      try {
+        const result = options?.timeoutMs
+          ? await Promise.race([
+              uploadTask,
+              new Promise<null>((resolve) =>
+                window.setTimeout(() => resolve(null), options.timeoutMs)
+              ),
+            ])
+          : await uploadTask;
+
+        if (!result) return false;
+
+        // Always persist Drive file metadata to the target workspace's own local slot if still same generation.
+        if (gen === syncGenerationRef.current && activeWorkspaceKeyRef.current === workspaceKey) {
+          driveFileIdRef.current = result.fileId || driveFileIdRef.current;
+          lastSyncedAtRef.current = result.modifiedTime || new Date().toISOString();
+          if (workspaceUpdatedAtRef.current === snapshot.updatedAt) {
+            dirtyForDriveRef.current = false;
+          }
+          saveWorkspaceSnapshot(
+            workspaceKey,
+            buildCurrentSnapshot({
+              driveFileId: driveFileIdRef.current,
+              lastSyncedAt: lastSyncedAtRef.current,
+            })
+          );
+        } else {
+          const savedTarget = loadWorkspaceSnapshot(workspaceKey);
+          saveWorkspaceSnapshot(workspaceKey, {
+            ...savedTarget,
+            driveFileId: result.fileId || savedTarget.driveFileId || null,
+            lastSyncedAt: result.modifiedTime || new Date().toISOString(),
+          });
+        }
+        return true;
+      } catch {
+        // Silent background failure (offline, expired token, or Drive unreachable).
+        // Local workspace snapshot remains safely stored and will sync on next sign-in.
+        return false;
+      }
+    },
+    [buildCurrentSnapshot, buildDriveBackupPayload]
+  );
+
+  const scheduleDriveSync = useCallback(() => {
+    const key = activeWorkspaceKeyRef.current;
+    if (!key.startsWith('uid:')) return;
+    if (!hasDriveAccessToken()) return;
+    clearScheduledDriveSync();
+    driveSyncTimerRef.current = window.setTimeout(() => {
+      driveSyncTimerRef.current = null;
+      const currentKey = activeWorkspaceKeyRef.current;
+      if (!currentKey.startsWith('uid:') || !dirtyForDriveRef.current || !hasDriveAccessToken()) {
+        return;
+      }
+      if (driveSyncInFlightRef.current) {
+        scheduleDriveSync();
+        return;
+      }
+      driveSyncInFlightRef.current = true;
+      const gen = syncGenerationRef.current;
+      const snap = buildCurrentSnapshot();
+      void pushWorkspaceToDrive(currentKey, snap, { generation: gen }).finally(() => {
+        driveSyncInFlightRef.current = false;
+        if (
+          dirtyForDriveRef.current &&
+          activeWorkspaceKeyRef.current === currentKey &&
+          hasDriveAccessToken()
+        ) {
+          scheduleDriveSync();
+        }
+      });
+    }, DRIVE_SYNC_DEBOUNCE_MS);
+  }, [buildCurrentSnapshot, clearScheduledDriveSync, pushWorkspaceToDrive]);
+
+  const applyWorkspaceSnapshotToState = useCallback(
+    (workspaceKey: WorkspaceKey, snapshot: WorkspaceSnapshot) => {
+      skipNextPersistRef.current = true;
+      driveFileIdRef.current = snapshot.driveFileId || null;
+      lastSyncedAtRef.current = snapshot.lastSyncedAt || null;
+      workspaceUpdatedAtRef.current = snapshot.updatedAt || '';
+      dirtyForDriveRef.current = false;
+      latestWorkspaceDataRef.current = {
+        notes: snapshot.notes,
+        folders: snapshot.folders,
+        theme: snapshot.theme,
+        noteFontSize: snapshot.noteFontSize,
+        notePin: snapshot.notePin,
+        noteLockMethod: snapshot.noteLockMethod,
+        recentSearches: snapshot.recentSearches,
+        selectedTextTools: snapshot.selectedTextTools,
+      };
+      setNotes(snapshot.notes);
+      setFolders(snapshot.folders);
+      setThemeState(snapshot.theme);
+      setNoteFontSizeState(snapshot.noteFontSize);
+      setNotePinState(snapshot.notePin);
+      setNoteLockMethodState(snapshot.noteLockMethod);
+      setRecentSearches(snapshot.recentSearches);
+      setSelectedTextTools(snapshot.selectedTextTools);
+      saveWorkspaceSnapshot(workspaceKey, snapshot);
+    },
+    []
+  );
+
+  const switchToWorkspace = useCallback(
+    (nextKey: WorkspaceKey, nextAccount: UserAccount) => {
+      const prevKey = activeWorkspaceKeyRef.current;
+      setAccount(nextAccount);
+
+      if (prevKey === nextKey) {
+        return;
+      }
+
+      clearScheduledDriveSync();
+      syncGenerationRef.current += 1;
+      drivePullInFlightForRef.current = null;
+
+      // Flush outgoing workspace immediately to its own isolated storage slot.
+      saveWorkspaceSnapshot(prevKey, buildCurrentSnapshot());
+
+      const nextSnapshot = loadWorkspaceSnapshot(nextKey);
+      activeWorkspaceKeyRef.current = nextKey;
+      saveActiveWorkspaceKey(nextKey);
+
+      setUnlockedNoteIds([]);
+      pendingUnlockRef.current = null;
+      setPendingUnlock(null);
+
+      applyWorkspaceSnapshotToState(nextKey, nextSnapshot);
+
+      const currScreen = historyRef.current[historyRef.current.length - 1]?.screen;
+      if (currScreen && ACCOUNT_SCOPED_SCREENS.has(currScreen)) {
+        if (typeof window !== 'undefined') {
+          window.history.replaceState({ notesDepth: 0 }, '');
+        }
+        setHistory([{ screen: 'home', noteId: null, folderId: null }]);
+      }
+    },
+    [applyWorkspaceSnapshotToState, buildCurrentSnapshot, clearScheduledDriveSync]
+  );
+
+  const pullAndMergeFromDrive = useCallback(
+    async (uid: string, explicitAccessToken?: string) => {
+      const workspaceKey: WorkspaceKey = `uid:${uid}`;
+      const token = explicitAccessToken || getCachedDriveAccessToken();
+      if (!token) return;
+      if (activeWorkspaceKeyRef.current !== workspaceKey) return;
+
+      const pullId = `${workspaceKey}:${token.slice(-12)}`;
+      if (drivePullInFlightForRef.current === pullId) return;
+      drivePullInFlightForRef.current = pullId;
+
+      const gen = syncGenerationRef.current;
+
+      try {
+        const remote = await downloadDriveBackupJson<DriveBackupPayload>(
+          APP_CONFIG.backupFileName,
+          token
+        );
+
+        if (gen !== syncGenerationRef.current || activeWorkspaceKeyRef.current !== workspaceKey) {
+          return;
+        }
+
+        const localSnapshot = buildCurrentSnapshot();
+
+        if (remote?.data && typeof remote.data === 'object') {
+          const remoteUpdatedAt =
+            (typeof remote.data.updatedAt === 'string' && remote.data.updatedAt) ||
+            remote.modifiedTime ||
+            new Date().toISOString();
+          const remoteMs = parseTimestampMs(remoteUpdatedAt);
+          const localMs = parseTimestampMs(localSnapshot.updatedAt);
+
+          if (!localSnapshot.updatedAt || remoteMs > localMs) {
+            const hydrated = normalizeWorkspaceSnapshot(
+              {
+                ...remote.data,
+                updatedAt: remoteUpdatedAt,
+                driveFileId: remote.fileId,
+                lastSyncedAt: remote.modifiedTime || new Date().toISOString(),
+              },
+              workspaceKey
+            );
+            applyWorkspaceSnapshotToState(workspaceKey, hydrated);
+            return;
+          }
+
+          driveFileIdRef.current = remote.fileId;
+          lastSyncedAtRef.current = remote.modifiedTime || new Date().toISOString();
+          saveWorkspaceSnapshot(
+            workspaceKey,
+            buildCurrentSnapshot({
+              driveFileId: remote.fileId,
+              lastSyncedAt: lastSyncedAtRef.current,
+            })
+          );
+
+          if (localMs > remoteMs && localSnapshot.updatedAt) {
+            await pushWorkspaceToDrive(
+              workspaceKey,
+              buildCurrentSnapshot({ driveFileId: remote.fileId }),
+              { accessToken: token, generation: gen }
+            );
+          }
+          return;
+        }
+
+        // No backup file exists yet in this Google account's Drive.
+        // If this local workspace already has edits/content, upload it now.
+        if (localSnapshot.updatedAt) {
+          await pushWorkspaceToDrive(workspaceKey, localSnapshot, {
+            accessToken: token,
+            generation: gen,
+          });
+        }
+      } catch {
+        // Silent failure when offline or token unavailable; local isolated data stays intact.
+      } finally {
+        if (drivePullInFlightForRef.current === pullId) {
+          drivePullInFlightForRef.current = null;
+        }
+      }
+    },
+    [applyWorkspaceSnapshotToState, buildCurrentSnapshot, pushWorkspaceToDrive]
+  );
+
   const currentEntry = history[history.length - 1];
   const screen = currentEntry.screen;
   const activeNoteId = currentEntry.noteId;
@@ -446,22 +972,22 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   const activeCursorTarget = currentEntry.cursorTarget ?? null;
 
   useEffect(() => {
-    try {
-      const payload: PersistedState = {
-        notes,
-        folders,
-        theme,
-        noteFontSize,
-        notePin,
-        noteLockMethod,
-        account,
-        recentSearches,
-        hasOnboarded,
-        seededDefaultStoryV1: true,
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // Ignore storage quota errors
+    const workspaceKey = activeWorkspaceKeyRef.current;
+
+    if (skipNextPersistRef.current) {
+      skipNextPersistRef.current = false;
+      saveWorkspaceSnapshot(workspaceKey, buildCurrentSnapshot());
+      return;
+    }
+
+    const nextUpdatedAt = new Date().toISOString();
+    workspaceUpdatedAtRef.current = nextUpdatedAt;
+    const snapshot = buildCurrentSnapshot({ updatedAt: nextUpdatedAt });
+    saveWorkspaceSnapshot(workspaceKey, snapshot);
+
+    if (workspaceKey.startsWith('uid:')) {
+      dirtyForDriveRef.current = true;
+      scheduleDriveSync();
     }
   }, [
     notes,
@@ -470,10 +996,37 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     noteFontSize,
     notePin,
     noteLockMethod,
-    account,
     recentSearches,
-    hasOnboarded,
+    selectedTextTools,
+    buildCurrentSnapshot,
+    scheduleDriveSync,
   ]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const flushIfDirty = () => {
+      const key = activeWorkspaceKeyRef.current;
+      if (!key.startsWith('uid:') || !dirtyForDriveRef.current || !hasDriveAccessToken()) {
+        return;
+      }
+      clearScheduledDriveSync();
+      void pushWorkspaceToDrive(key, buildCurrentSnapshot(), {
+        generation: syncGenerationRef.current,
+      });
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushIfDirty();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', flushIfDirty);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', flushIfDirty);
+      clearScheduledDriveSync();
+    };
+  }, [buildCurrentSnapshot, clearScheduledDriveSync, pushWorkspaceToDrive]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -503,24 +1056,27 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   }, [noteFontSize]);
 
   useEffect(() => {
-    const unsubscribe = initFirebaseAuth((user) => {
+    const unsubscribe = initFirebaseAuth((user, hasDriveToken) => {
       if (user) {
         setAuthError(null);
-        setAccount((prev) => ({
-          ...prev,
+        const nextAccount: UserAccount = {
           uid: user.uid,
           name: user.displayName || user.email?.split('@')[0] || 'Google User',
           email: user.email || '',
           photoUrl: user.photoURL || '',
           emailVerified: Boolean(user.emailVerified),
           isGuest: false,
-        }));
+        };
+        switchToWorkspace(`uid:${user.uid}`, nextAccount);
+        if (hasDriveToken) {
+          void pullAndMergeFromDrive(user.uid);
+        }
       } else {
-        setAccount((prev) => (prev.uid ? buildOfflineAccount() : { ...prev, isGuest: true }));
+        switchToWorkspace('offline', buildOfflineAccount());
       }
     });
     return () => unsubscribe();
-  }, []);
+  }, [pullAndMergeFromDrive, switchToWorkspace]);
 
   useEffect(() => {
     const unsubscribe = subscribeAboutAppConfig((config, _syncState, errMsg) => {
@@ -624,16 +1180,27 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     setAuthLoading(true);
     setAuthError(null);
     try {
-      const { user } = await signInWithGoogle(false, true);
-      setAccount((prev) => ({
-        ...prev,
+      // Best-effort flush if switching directly from another active Google session.
+      const outgoingKey = activeWorkspaceKeyRef.current;
+      if (outgoingKey.startsWith('uid:') && dirtyForDriveRef.current && hasDriveAccessToken()) {
+        clearScheduledDriveSync();
+        await pushWorkspaceToDrive(outgoingKey, buildCurrentSnapshot(), {
+          generation: syncGenerationRef.current,
+          timeoutMs: DRIVE_SIGNOUT_FLUSH_TIMEOUT_MS,
+        });
+      }
+
+      const { user, accessToken } = await signInWithGoogle(false, true);
+      const nextAccount: UserAccount = {
         uid: user.uid,
         name: user.displayName || user.email?.split('@')[0] || 'Google User',
         email: user.email || '',
         photoUrl: user.photoURL || '',
         emailVerified: Boolean(user.emailVerified),
         isGuest: false,
-      }));
+      };
+      switchToWorkspace(`uid:${user.uid}`, nextAccount);
+      void pullAndMergeFromDrive(user.uid, accessToken || undefined);
       showToast(`Signed in as ${user.displayName || user.email || 'Google User'}`);
     } catch (err) {
       const errObj = err as { code?: string; message?: string };
@@ -655,18 +1222,42 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setAuthLoading(false);
     }
-  }, [showToast]);
+  }, [
+    buildCurrentSnapshot,
+    clearScheduledDriveSync,
+    pullAndMergeFromDrive,
+    pushWorkspaceToDrive,
+    showToast,
+    switchToWorkspace,
+  ]);
 
   const signOutGoogleAccount = useCallback(async () => {
     try {
       setAuthError(null);
+      clearScheduledDriveSync();
+
+      const outgoingKey = activeWorkspaceKeyRef.current;
+      saveWorkspaceSnapshot(outgoingKey, buildCurrentSnapshot());
+      if (outgoingKey.startsWith('uid:') && dirtyForDriveRef.current && hasDriveAccessToken()) {
+        await pushWorkspaceToDrive(outgoingKey, buildCurrentSnapshot(), {
+          generation: syncGenerationRef.current,
+          timeoutMs: DRIVE_SIGNOUT_FLUSH_TIMEOUT_MS,
+        });
+      }
+
       await signOutGoogle();
-      setAccount(buildOfflineAccount());
+      switchToWorkspace('offline', buildOfflineAccount());
       showToast('Signed out · Switched to Offline Profile');
     } catch {
       showToast('Could not sign out', 'danger');
     }
-  }, [showToast]);
+  }, [
+    buildCurrentSnapshot,
+    clearScheduledDriveSync,
+    pushWorkspaceToDrive,
+    showToast,
+    switchToWorkspace,
+  ]);
 
   const updateOfflineProfile = useCallback(
     (patch: { name?: string; photoUrl?: string }) => {
@@ -929,6 +1520,7 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   }, [goBack, showToast]);
 
   const completeOnboarding = useCallback(() => {
+    writeStoredHasOnboarded(true);
     setHasOnboarded(true);
     setHistory([{ screen: 'home', noteId: null, folderId: null }]);
   }, []);
@@ -999,7 +1591,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
       if (selectedTextTools.includes(id)) {
         const next = selectedTextTools.filter((item) => item !== id);
         setSelectedTextTools(next);
-        saveSelectedTextTools(next);
         return true;
       }
 
@@ -1017,7 +1608,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
 
       const next = [...selectedTextTools, id];
       setSelectedTextTools(next);
-      saveSelectedTextTools(next);
       return true;
     },
     [selectedTextTools, textToolsConfig.tools, showToast]
@@ -1026,7 +1616,6 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   const resetSelectedTextTools = useCallback(() => {
     const next = [...DEFAULT_SELECTED_TEXT_TOOLS];
     setSelectedTextTools(next);
-    saveSelectedTextTools(next);
     showToast('Default 10 tools restored');
   }, [showToast]);
 
@@ -1380,14 +1969,19 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   );
 
   const resetLocalData = useCallback(() => {
-    setNotes(INITIAL_NOTES);
-    setFolders(DEFAULT_FOLDERS);
-    setAccount(INITIAL_ACCOUNT);
-    setRecentSearches(INITIAL_RECENT_SEARCHES);
+    const key = activeWorkspaceKeyRef.current;
+    const isGoogleWorkspace = key.startsWith('uid:');
+    setNotes(isGoogleWorkspace ? [] : [...INITIAL_NOTES]);
+    setFolders(ensureSystemFolders([...DEFAULT_FOLDERS]));
+    setRecentSearches([...INITIAL_RECENT_SEARCHES]);
     setThemeState('system');
+    setNoteFontSizeState(NOTE_FONT_SIZE_DEFAULT);
     setNotePinState(null);
     setNoteLockMethodState(null);
+    setSelectedTextTools([...DEFAULT_SELECTED_TEXT_TOOLS]);
     setUnlockedNoteIds([]);
+    pendingUnlockRef.current = null;
+    setPendingUnlock(null);
     showToast('Workspace cleared');
   }, [showToast]);
 

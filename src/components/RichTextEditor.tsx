@@ -47,6 +47,7 @@ import { scanTextFromImageFile } from '../services/ocrService';
 import { TEXT_TOOLS_CATALOG, TextToolMeta } from '../services/textToolsService';
 import { EditorCursorTarget, TextToolId } from '../types/notes';
 import {
+  getCharOffsetInRootFromRange,
   placeCaretAtCharOffset,
   placeCaretAtEnd,
   readAndCompressImage,
@@ -398,7 +399,9 @@ export function RichTextEditor({
   const toolbarRef = useRef<HTMLDivElement>(null);
   const blurTimeoutRef = useRef<number | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
-  const historyRef = useRef<string[]>([content || '']);
+  const historyRef = useRef<
+    Array<{ html: string; cursorOffset: number | null; scrollTop: number }>
+  >([{ html: content || '', cursorOffset: null, scrollTop: 0 }]);
   const historyIndexRef = useRef<number>(0);
   const isInternalChangeRef = useRef<boolean>(false);
   const savedRangeRef = useRef<Range | null>(null);
@@ -826,7 +829,13 @@ export function RichTextEditor({
     if (!editorRef.current) return;
     if (editorRef.current.innerHTML !== content && !isInternalChangeRef.current) {
       editorRef.current.innerHTML = sanitizeNoteThemeHtml(content || '');
-      historyRef.current = [editorRef.current.innerHTML];
+      historyRef.current = [
+        {
+          html: editorRef.current.innerHTML,
+          cursorOffset: null,
+          scrollTop: scrollContainerRef.current?.scrollTop ?? 0,
+        },
+      ];
       historyIndexRef.current = 0;
       savedRangeRef.current = null;
       activeTableCellRef.current = null;
@@ -1039,18 +1048,41 @@ export function RichTextEditor({
     };
   }, [initialCursorTarget, syncActiveTableFromNode, updateToolbarState]);
 
-  const pushHistory = useCallback((html: string) => {
-    const stack = historyRef.current;
-    const idx = historyIndexRef.current;
-    if (stack[idx] === html) return;
-    const nextStack = stack.slice(0, idx + 1);
-    nextStack.push(html);
-    if (nextStack.length > 60) nextStack.shift();
-    historyRef.current = nextStack;
-    historyIndexRef.current = nextStack.length - 1;
-    setCanUndo(historyIndexRef.current > 0);
-    setCanRedo(false);
+  const getActiveEditorCharOffset = useCallback((): number | null => {
+    const editor = editorRef.current;
+    if (!editor) return null;
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0) {
+      const liveRange = sel.getRangeAt(0);
+      if (editor.contains(liveRange.startContainer)) {
+        return getCharOffsetInRootFromRange(editor, liveRange);
+      }
+    }
+    if (savedRangeRef.current && editor.contains(savedRangeRef.current.startContainer)) {
+      return getCharOffsetInRootFromRange(editor, savedRangeRef.current);
+    }
+    return null;
   }, []);
+
+  const pushHistory = useCallback(
+    (html: string) => {
+      const stack = historyRef.current;
+      const idx = historyIndexRef.current;
+      if (stack[idx]?.html === html) return;
+      const nextStack = stack.slice(0, idx + 1);
+      nextStack.push({
+        html,
+        cursorOffset: getActiveEditorCharOffset(),
+        scrollTop: scrollContainerRef.current?.scrollTop ?? 0,
+      });
+      if (nextStack.length > 60) nextStack.shift();
+      historyRef.current = nextStack;
+      historyIndexRef.current = nextStack.length - 1;
+      setCanUndo(historyIndexRef.current > 0);
+      setCanRedo(false);
+    },
+    [getActiveEditorCharOffset]
+  );
 
   const emitChange = useCallback(() => {
     if (!editorRef.current) return;
@@ -3510,13 +3542,88 @@ export function RichTextEditor({
     onChangeImages(images.filter((_, i) => i !== index));
   };
 
-  const handleUndo = () => {
-    if (historyIndexRef.current <= 0 || !editorRef.current) return;
-    historyIndexRef.current -= 1;
-    const prevHtml = historyRef.current[historyIndexRef.current];
-    editorRef.current.innerHTML = prevHtml;
+  const applyHistorySnapshot = (
+    currentHtml: string,
+    target: { html: string; cursorOffset: number | null; scrollTop: number }
+  ) => {
+    const editor = editorRef.current;
+    const scroller = scrollContainerRef.current;
+    if (!editor) return;
+
+    const prevScrollTop = scroller?.scrollTop ?? target.scrollTop ?? 0;
+
+    // Locate the first differing character offset so Undo/Redo lands right on the restored text
+    const getPlainTextFromHtml = (html: string): string => {
+      const temp = document.createElement('div');
+      temp.innerHTML = html;
+      return temp.textContent || '';
+    };
+    const oldText = getPlainTextFromHtml(currentHtml);
+    const newText = getPlainTextFromHtml(target.html);
+    let diffOffset: number | null = null;
+    if (oldText !== newText) {
+      const minLen = Math.min(oldText.length, newText.length);
+      let i = 0;
+      while (i < minLen && oldText.charCodeAt(i) === newText.charCodeAt(i)) {
+        i += 1;
+      }
+      diffOffset = i;
+    }
+
+    editor.innerHTML = target.html;
+
+    // Immediately keep the previous scroll position so replacing innerHTML never flashes to top
+    if (scroller) {
+      scroller.scrollTop = prevScrollTop;
+    }
+
+    const restoreOffset = diffOffset ?? target.cursorOffset;
+    if (restoreOffset !== null) {
+      try {
+        editor.focus({ preventScroll: true });
+      } catch {
+        // Ignore if focus is unsupported
+      }
+      const restoredRange = placeCaretAtCharOffset(editor, restoreOffset);
+      if (restoredRange) {
+        savedRangeRef.current = restoredRange.cloneRange();
+        window.requestAnimationFrame(() => {
+          const activeScroller = scrollContainerRef.current;
+          if (!activeScroller) return;
+
+          let rect =
+            restoredRange.getClientRects()[0] || restoredRange.getBoundingClientRect();
+          if (!rect || (rect.height === 0 && rect.width === 0)) {
+            const anchorEl =
+              restoredRange.startContainer.nodeType === Node.TEXT_NODE
+                ? restoredRange.startContainer.parentElement
+                : (restoredRange.startContainer as HTMLElement | null);
+            if (anchorEl) {
+              rect = anchorEl.getBoundingClientRect();
+            }
+          }
+
+          if (!rect || rect.height === 0) {
+            activeScroller.scrollTop = prevScrollTop;
+            return;
+          }
+
+          const scrollerRect = activeScroller.getBoundingClientRect();
+          const toolbarRect = toolbarRef.current?.getBoundingClientRect();
+          const topLimit = scrollerRect.top + (headerOverlay ? 72 : 20);
+          const bottomLimit = (toolbarRect ? toolbarRect.top : scrollerRect.bottom) - 36;
+
+          if (rect.bottom > bottomLimit) {
+            activeScroller.scrollTop += rect.bottom - bottomLimit;
+          } else if (rect.top < topLimit) {
+            activeScroller.scrollTop -= topLimit - rect.top;
+          }
+        });
+      }
+    }
+
     isInternalChangeRef.current = true;
-    onChangeContent(prevHtml);
+    onChangeContent(target.html);
     window.setTimeout(() => {
       isInternalChangeRef.current = false;
     }, 0);
@@ -3528,22 +3635,18 @@ export function RichTextEditor({
     scheduleSyncTableRowHandles();
   };
 
+  const handleUndo = () => {
+    if (historyIndexRef.current <= 0 || !editorRef.current) return;
+    const currentHtml = editorRef.current.innerHTML;
+    historyIndexRef.current -= 1;
+    applyHistorySnapshot(currentHtml, historyRef.current[historyIndexRef.current]);
+  };
+
   const handleRedo = () => {
     if (historyIndexRef.current >= historyRef.current.length - 1 || !editorRef.current) return;
+    const currentHtml = editorRef.current.innerHTML;
     historyIndexRef.current += 1;
-    const nextHtml = historyRef.current[historyIndexRef.current];
-    editorRef.current.innerHTML = nextHtml;
-    isInternalChangeRef.current = true;
-    onChangeContent(nextHtml);
-    window.setTimeout(() => {
-      isInternalChangeRef.current = false;
-    }, 0);
-    activeTableCellRef.current = null;
-    setActiveTableContext(null);
-    setCanUndo(historyIndexRef.current > 0);
-    setCanRedo(historyIndexRef.current < historyRef.current.length - 1);
-    updateToolbarState();
-    scheduleSyncTableRowHandles();
+    applyHistorySnapshot(currentHtml, historyRef.current[historyIndexRef.current]);
   };
 
   const handleEditorClick = (e: React.MouseEvent<HTMLDivElement>) => {

@@ -27,7 +27,11 @@
     <script>
       (function () {
         try {
-          var raw = localStorage.getItem('notes_app_state_v2');
+          var activeKey = localStorage.getItem('notes_active_workspace_v1');
+          var raw = activeKey
+            ? localStorage.getItem('notes_workspace_v1:' + activeKey)
+            : null;
+          if (!raw) raw = localStorage.getItem('notes_app_state_v2');
           var parsed = raw ? JSON.parse(raw) : null;
           var savedTheme = parsed && parsed.theme ? parsed.theme : 'system';
           var isDark =
