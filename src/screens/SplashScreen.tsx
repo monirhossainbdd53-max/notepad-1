@@ -1,4 +1,5 @@
 import React from 'react';
+import { NoteDoodleBackground } from '../components/NoteDoodleBackground';
 import { APP_CONFIG } from '../config/appConfig';
 import { useNotes } from '../context/NotesContext';
 
@@ -8,10 +9,12 @@ export function SplashScreen() {
   const { navigate, completeOnboarding } = useNotes();
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col items-center justify-between px-6 py-12">
-      <div />
+    <div className="relative overflow-hidden min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col items-center justify-between px-6 py-12">
+      <NoteDoodleBackground />
 
-      <div className="flex flex-col items-center text-center max-w-sm">
+      <div className="relative z-10" />
+
+      <div className="relative z-10 flex flex-col items-center text-center max-w-sm">
         <div className="h-22 w-22 flex items-center justify-center">
           <img
             src={APP_LOGO_SRC}
@@ -29,7 +32,7 @@ export function SplashScreen() {
         </p>
       </div>
 
-      <div className="w-full max-w-xs space-y-3">
+      <div className="relative z-10 w-full max-w-xs space-y-3">
         <button
           type="button"
           onClick={() => navigate('onboarding')}

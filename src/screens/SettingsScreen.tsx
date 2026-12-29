@@ -407,10 +407,6 @@ export function SettingsScreen() {
           </div>
 
           <div className="relative z-10">
-            <h1 className="text-[28px] sm:text-3xl font-bold tracking-tight text-[var(--text-primary)] mb-5">
-              Settings
-            </h1>
-
             <div className="flex items-center gap-4">
               <div className="relative shrink-0">
                 {account.photoUrl && !imgError ? (

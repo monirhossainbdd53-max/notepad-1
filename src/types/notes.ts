@@ -224,8 +224,20 @@ export interface AnnouncementBannerConfig {
   updatedAt: string;
 }
 
+export type AdNetworkType = 'none' | 'adsterra' | 'monetag' | 'admob' | 'custom';
+
+export interface HomeAdBannerConfig {
+  enabled: boolean;
+  network: AdNetworkType;
+  embedCode: string;
+  adUnitId: string;
+  heightPx: number;
+  updatedAt: string;
+}
+
 export interface AppControlsConfig {
   announcement: AnnouncementBannerConfig;
+  homeAdBanner: HomeAdBannerConfig;
   updatedAt: string;
   updatedBy?: string;
 }

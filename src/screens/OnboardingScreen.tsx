@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Check, Folder, Plus } from 'lucide-react';
+import { NoteDoodleBackground } from '../components/NoteDoodleBackground';
 import { useNotes } from '../context/NotesContext';
 
 const SLIDES = [
@@ -35,8 +36,10 @@ export function OnboardingScreen() {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col justify-between px-6 py-8 sm:py-12">
-      <div className="mx-auto flex w-full max-w-md justify-end">
+    <div className="relative overflow-hidden min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col justify-between px-6 py-8 sm:py-12">
+      <NoteDoodleBackground />
+
+      <div className="relative z-10 mx-auto flex w-full max-w-md justify-end">
         <button
           type="button"
           onClick={completeOnboarding}
@@ -46,8 +49,8 @@ export function OnboardingScreen() {
         </button>
       </div>
 
-      <div className="mx-auto flex w-full max-w-md flex-col items-center text-center my-auto py-8">
-        <div className="relative flex h-48 w-48 items-center justify-center rounded-full bg-[var(--bg-card)] border border-[var(--divider)]">
+      <div className="relative z-10 mx-auto flex w-full max-w-md flex-col items-center text-center my-auto py-8">
+        <div className="relative flex h-48 w-48 items-center justify-center rounded-full bg-[var(--bg-card)]/95 border border-[var(--divider)] shadow-sm">
           {slide.icon === 'write' ? (
             <div className="relative flex h-24 w-20 flex-col justify-center gap-2.5 rounded-2xl border-2 border-[var(--text-primary)] bg-[var(--bg-canvas)] px-3.5">
               <div className="h-0.5 w-full rounded bg-[var(--text-primary)]" />
@@ -91,7 +94,7 @@ export function OnboardingScreen() {
         </div>
       </div>
 
-      <div className="mx-auto w-full max-w-xs">
+      <div className="relative z-10 mx-auto w-full max-w-xs">
         <button
           type="button"
           onClick={handleNext}

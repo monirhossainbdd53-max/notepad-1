@@ -13,6 +13,7 @@ import {
   Menu,
   MessageSquare,
   Plus,
+  RectangleHorizontal,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -23,6 +24,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { HomeBannerAdCard } from '../components/HomeBannerAdCard';
 import { APP_CONFIG } from '../config/appConfig';
 import { useBackHandler, useNotes } from '../context/NotesContext';
 import {
@@ -41,6 +43,7 @@ import {
 import {
   AboutSocialLink,
   AboutTeamMember,
+  AdNetworkType,
   AnnouncementActionTarget,
   SocialPlatformId,
   SupportMessage,
@@ -52,6 +55,7 @@ import { formatFullDate, generateId } from '../utils/noteHelpers';
 type AdminModule =
   | 'overview'
   | 'text-tools'
+  | 'banner-ad'
   | 'announcement'
   | 'support'
   | 'about';
@@ -114,6 +118,24 @@ export function AdminPanelScreen() {
   );
   const [annJustSaved, setAnnJustSaved] = useState(false);
 
+  // Home Banner Ad drafts
+  const [adEnabled, setAdEnabled] = useState<boolean>(
+    appControlsConfig.homeAdBanner.enabled
+  );
+  const [adNetwork, setAdNetwork] = useState<AdNetworkType>(
+    appControlsConfig.homeAdBanner.network
+  );
+  const [adEmbedCode, setAdEmbedCode] = useState<string>(
+    appControlsConfig.homeAdBanner.embedCode
+  );
+  const [adUnitId, setAdUnitId] = useState<string>(
+    appControlsConfig.homeAdBanner.adUnitId
+  );
+  const [adHeightPx, setAdHeightPx] = useState<number>(
+    appControlsConfig.homeAdBanner.heightPx
+  );
+  const [adJustSaved, setAdJustSaved] = useState(false);
+
   useBackHandler(mobileNavOpen, () => setMobileNavOpen(false));
 
   useEffect(() => {
@@ -132,6 +154,11 @@ export function AdminPanelScreen() {
     setAnnMessage(appControlsConfig.announcement.message);
     setAnnActionLabel(appControlsConfig.announcement.actionLabel);
     setAnnActionTarget(appControlsConfig.announcement.actionTarget);
+    setAdEnabled(appControlsConfig.homeAdBanner.enabled);
+    setAdNetwork(appControlsConfig.homeAdBanner.network);
+    setAdEmbedCode(appControlsConfig.homeAdBanner.embedCode);
+    setAdUnitId(appControlsConfig.homeAdBanner.adUnitId);
+    setAdHeightPx(appControlsConfig.homeAdBanner.heightPx);
   }, [appControlsConfig]);
 
   useEffect(() => {
@@ -214,7 +241,10 @@ export function AdminPanelScreen() {
     },
     {
       groupLabel: 'App Controls',
-      items: [{ id: 'text-tools', label: 'Text Tools', icon: SlidersHorizontal }],
+      items: [
+        { id: 'text-tools', label: 'Text Tools', icon: SlidersHorizontal },
+        { id: 'banner-ad', label: 'Banner Ad', icon: RectangleHorizontal },
+      ],
     },
     {
       groupLabel: 'Content & Support',
@@ -362,11 +392,32 @@ export function AdminPanelScreen() {
     }
   };
 
+  const handleSaveBannerAd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdJustSaved(false);
+    const ok = await updateAdminAppControlsConfig({
+      homeAdBanner: {
+        enabled: adEnabled,
+        network: adNetwork,
+        embedCode: adEmbedCode.trim(),
+        adUnitId: adUnitId.trim(),
+        heightPx: adHeightPx,
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    if (ok) {
+      setAdJustSaved(true);
+      setTimeout(() => setAdJustSaved(false), 4000);
+    }
+  };
+
   const headerTitle =
     activeModule === 'overview'
       ? 'Overview'
       : activeModule === 'text-tools'
       ? 'Text Tools'
+      : activeModule === 'banner-ad'
+      ? 'Banner Ad'
       : activeModule === 'announcement'
       ? 'Notice Banner'
       : activeModule === 'support'
@@ -672,8 +723,178 @@ export function AdminPanelScreen() {
                     </button>
                   </div>
                 </section>
+
+                <section className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 flex flex-col justify-between gap-4 sm:col-span-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-[var(--text-secondary)]">
+                        Home Banner Ad
+                      </p>
+                      <p className="mt-1 text-xl font-bold tracking-tight truncate">
+                        {appControlsConfig.homeAdBanner.enabled ? 'Visible' : 'Hidden'}
+                      </p>
+                      <p className="mt-1 text-xs text-[var(--text-secondary)] truncate">
+                        {appControlsConfig.homeAdBanner.network === 'none'
+                          ? 'Empty Ad Space card'
+                          : appControlsConfig.homeAdBanner.network === 'admob'
+                          ? 'AdMob unit configured'
+                          : appControlsConfig.homeAdBanner.embedCode
+                          ? `${appControlsConfig.homeAdBanner.network.toUpperCase()} embed active`
+                          : `${appControlsConfig.homeAdBanner.network.toUpperCase()} · waiting for code`}
+                      </p>
+                    </div>
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
+                      <RectangleHorizontal className="h-5 w-5" strokeWidth={1.85} />
+                    </div>
+                  </div>
+                  <div className="pt-3 border-t border-[var(--divider)] flex items-center justify-between gap-3">
+                    <span className="text-xs text-[var(--text-secondary)]">
+                      Adsterra, Monetag, AdMob or custom HTML
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => selectModule('banner-ad')}
+                      className="min-h-[36px] rounded-xl bg-[var(--bg-subtle)] px-3.5 text-xs font-semibold text-[var(--text-primary)] hover:opacity-85 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Manage
+                    </button>
+                  </div>
+                </section>
               </div>
             </div>
+          ) : activeModule === 'banner-ad' ? (
+            <form onSubmit={handleSaveBannerAd} className="max-w-2xl space-y-5">
+              <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 flex items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-semibold">Show Banner Ad Card</h2>
+                  <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                    Display the bottom banner ad slot at the end of Home notes.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={adEnabled}
+                  aria-label="Toggle home banner ad card"
+                  onClick={() => setAdEnabled((prev) => !prev)}
+                  className={`relative h-7 w-12 shrink-0 rounded-full transition-colors cursor-pointer ${
+                    adEnabled ? 'bg-[var(--accent-primary)]' : 'bg-[var(--divider)]'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-1 left-1 h-5 w-5 rounded-full bg-white transition-transform ${
+                      adEnabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 space-y-3">
+                <p className="text-sm font-semibold">Ad Configuration</p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <select
+                    value={adNetwork}
+                    onChange={(e) => setAdNetwork(e.target.value as AdNetworkType)}
+                    aria-label="Ad network"
+                    className="w-full min-h-[44px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                  >
+                    <option value="none">None (Empty Ad Space)</option>
+                    <option value="adsterra">Adsterra</option>
+                    <option value="monetag">Monetag</option>
+                    <option value="admob">Google AdMob</option>
+                    <option value="custom">Custom HTML Banner</option>
+                  </select>
+
+                  <select
+                    value={adHeightPx}
+                    onChange={(e) => setAdHeightPx(Number(e.target.value))}
+                    aria-label="Banner height"
+                    className="w-full min-h-[44px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                  >
+                    <option value={60}>Compact (60px)</option>
+                    <option value={72}>Standard (72px)</option>
+                    <option value={90}>Large (90px)</option>
+                    <option value={120}>Tall (120px)</option>
+                  </select>
+                </div>
+
+                {adNetwork === 'admob' ? (
+                  <input
+                    type="text"
+                    maxLength={160}
+                    value={adUnitId}
+                    onChange={(e) => setAdUnitId(e.target.value)}
+                    placeholder="ca-app-pub-xxxxxxxxxxxxxxxx/yyyyyyyyyy"
+                    aria-label="AdMob Banner Unit ID"
+                    className="w-full min-h-[46px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 text-sm font-mono text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                  />
+                ) : (
+                  <textarea
+                    rows={5}
+                    maxLength={12000}
+                    value={adEmbedCode}
+                    onChange={(e) => setAdEmbedCode(e.target.value)}
+                    placeholder="Paste banner HTML / script code here..."
+                    aria-label="Banner HTML or script embed code"
+                    className="w-full rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] p-3.5 text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)] resize-y"
+                  />
+                )}
+              </div>
+
+              <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 space-y-2">
+                <p className="text-sm font-semibold">Live Preview</p>
+                {adEnabled ? (
+                  <HomeBannerAdCard
+                    config={{
+                      enabled: adEnabled,
+                      network: adNetwork,
+                      embedCode: adEmbedCode,
+                      adUnitId,
+                      heightPx: adHeightPx,
+                      updatedAt: '',
+                    }}
+                  />
+                ) : (
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Hidden on Home screen.
+                  </p>
+                )}
+              </div>
+
+              {appControlsSyncError && (
+                <div className="rounded-2xl bg-[#E45B5B]/10 border border-[#E45B5B]/30 p-4 text-xs text-[#E45B5B]">
+                  {appControlsSyncError}
+                </div>
+              )}
+
+              {adJustSaved && !appControlsSyncError && (
+                <div className="flex items-center gap-2 rounded-2xl bg-[#2E7D32]/12 border border-[#2E7D32]/30 p-3.5 text-xs font-semibold text-[#2E7D32] dark:text-[#81C995]">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  Saved — Banner ad settings synced to all users
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={appControlsSaving}
+                className="flex w-full sm:w-auto sm:min-w-[200px] min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] px-6 text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] disabled:opacity-60 transition-opacity hover:opacity-90 cursor-pointer"
+              >
+                {appControlsSaving ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Saving...
+                  </>
+                ) : adJustSaved ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4" />
+                    Saved
+                  </>
+                ) : (
+                  'Save Banner Ad'
+                )}
+              </button>
+            </form>
           ) : activeModule === 'announcement' ? (
             <form onSubmit={handleSaveAnnouncement} className="max-w-2xl space-y-5">
               <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 flex items-center justify-between gap-4">

@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { ConfirmDialog, FolderNameDialog, FolderPickerDialog } from '../components/ConfirmDialog';
+import { HomeBannerAdCard } from '../components/HomeBannerAdCard';
 import { NavigationShell } from '../components/NavigationShell';
 import { NoteCard } from '../components/NoteCard';
 import { APP_CONFIG } from '../config/appConfig';
@@ -703,6 +704,10 @@ export function NotesHomeScreen() {
               />
             ))}
           </div>
+        )}
+
+        {filteredNotes.length >= 8 && (
+          <HomeBannerAdCard config={appControlsConfig.homeAdBanner} />
         )}
       </section>
       )}

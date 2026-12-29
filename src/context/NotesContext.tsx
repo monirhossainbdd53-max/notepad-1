@@ -291,7 +291,7 @@ interface NotesContextValue {
   appControlsSyncError: string | null;
   appControlsSaving: boolean;
   updateAdminAppControlsConfig: (
-    next: Pick<AppControlsConfig, 'announcement'>
+    next: Partial<Pick<AppControlsConfig, 'announcement' | 'homeAdBanner'>>
   ) => Promise<boolean>;
   notePin: string | null;
   setNotePin: (pin: string | null) => void;
@@ -1620,14 +1620,16 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
   }, [showToast]);
 
   const updateAdminAppControlsConfig = useCallback(
-    async (next: Pick<AppControlsConfig, 'announcement'>): Promise<boolean> => {
+    async (
+      next: Partial<Pick<AppControlsConfig, 'announcement' | 'homeAdBanner'>>
+    ): Promise<boolean> => {
       if (!isAdmin) {
         showToast('Admin access required', 'danger');
         return false;
       }
       setAppControlsSaving(true);
       try {
-        const saved = await saveAppControlsConfig(next);
+        const saved = await saveAppControlsConfig(next, appControlsConfig);
         setAppControlsConfig(saved);
         setAppControlsSyncError(null);
         showToast('App controls updated');
@@ -1641,7 +1643,7 @@ export function NotesProvider({ children }: { children: React.ReactNode }) {
         setAppControlsSaving(false);
       }
     },
-    [isAdmin, showToast]
+    [appControlsConfig, isAdmin, showToast]
   );
 
   const setNotePin = useCallback(
