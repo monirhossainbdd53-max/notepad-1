@@ -7,6 +7,7 @@ import {
   DEFAULT_FOLDERS,
   DEFAULT_MY_NOTES_FOLDER_ID,
   FEATURED_STORY_NOTE_ID,
+  LEGACY_FEATURED_STORY_TITLES,
   INITIAL_ACCOUNT,
   INITIAL_NOTES,
   INITIAL_RECENT_SEARCHES,
@@ -374,7 +375,7 @@ function normalizeWorkspaceSnapshot(
     ? [...raw.folders]
     : [...fallback.folders];
   const loadedFolders = ensureSystemFolders(rawFolders);
-  const loadedNotes: Note[] = Array.isArray(raw.notes)
+  let loadedNotes: Note[] = Array.isArray(raw.notes)
     ? [...raw.notes]
     : [...fallback.notes];
 
@@ -394,6 +395,25 @@ function normalizeWorkspaceSnapshot(
       loadedNotes.unshift(createFeaturedStoryNote(targetFolderId));
     }
   }
+
+  // Upgrade unmodified legacy featured story versions to the latest 52-proverb story
+  loadedNotes = loadedNotes.map((n) => {
+    if (
+      n.id === FEATURED_STORY_NOTE_ID &&
+      LEGACY_FEATURED_STORY_TITLES.includes(n.title.trim())
+    ) {
+      const fresh = createFeaturedStoryNote(n.folderId);
+      return {
+        ...fresh,
+        isPinned: n.isPinned,
+        isFavorite: n.isFavorite,
+        isArchived: n.isArchived,
+        isDeleted: n.isDeleted,
+        deletedAt: n.deletedAt,
+      };
+    }
+    return n;
+  });
 
   const fallbackNow = Date.now();
   const fallbackIso = new Date(fallbackNow).toISOString();

@@ -5,58 +5,194 @@ import { jsPDF } from 'jspdf';
 import { ensureDriveAccessToken, uploadFileToGoogleDrive } from './googleAuthDrive';
 import { emitPdfDownloadComplete, getDriveFallbackUrl } from './pdfDownloadService';
 import { notifyPdfDownloadComplete } from '../utils/notificationHelper';
-import { CvData } from '../types/notes';
+import {
+  CvData,
+  CvLanguageEntry,
+  CvLanguageProficiency,
+  CvTemplateId,
+} from '../types/notes';
 
-export const CV_DRAFT_STORAGE_KEY = 'notes_cv_generator_draft_v1';
+export const CV_DRAFT_STORAGE_KEY = 'notes_cv_generator_draft_v2';
+const LEGACY_CV_DRAFT_STORAGE_KEY = 'notes_cv_generator_draft_v1';
 
 export const DEFAULT_CAREER_OBJECTIVE =
-  'A motivated, responsible, and hardworking individual seeking opportunities to utilize my knowledge, skills, and creativity. I am eager to learn new things, take on challenges, and contribute positively to an organization, educational institution, or professional project.';
+  'A motivated, responsible, and hardworking individual seeking a challenging position in a reputed organization where I can utilize my academic knowledge, skills, and sincerity to contribute to organizational growth while developing my own career.';
+
+export const CAREER_OBJECTIVE_PRESETS: ReadonlyArray<{ id: string; label: string; text: string }> = [
+  {
+    id: 'fresher',
+    label: 'Fresher',
+    text: 'Dedicated and fast-learning fresher seeking an entry-level opportunity in a reputed organization to apply my academic knowledge, strong work ethic, and teamwork skills while building a rewarding career.',
+  },
+  {
+    id: 'office',
+    label: 'Office / Admin',
+    text: 'Organized and detail-oriented professional seeking an Office Executive / Administrative role where I can apply strong documentation, communication, and MS Office skills to ensure smooth day-to-day operations.',
+  },
+  {
+    id: 'sales',
+    label: 'Sales',
+    text: 'Result-driven and energetic individual looking for a Sales & Marketing role to grow customer relationships, achieve targets, and contribute to business expansion through effective communication.',
+  },
+  {
+    id: 'accounts',
+    label: 'Accounts',
+    text: 'Honest and analytical candidate seeking an Accounts / Finance position to maintain accurate financial records, assist with reporting, and support transparent budgeting and compliance.',
+  },
+  {
+    id: 'it',
+    label: 'IT / Tech',
+    text: 'Passionate and problem-solving tech enthusiast seeking a Junior IT / Software role to build reliable digital solutions, learn modern technologies, and add measurable value to the team.',
+  },
+  {
+    id: 'teacher',
+    label: 'Teacher',
+    text: 'Patient and committed educator eager to foster a supportive learning environment, simplify complex topics, and inspire students toward academic excellence and strong moral values.',
+  },
+];
 
 export const DEFAULT_DECLARATION =
-  'I hereby declare that all the information provided above is true and correct to the best of my knowledge and belief.';
+  'I hereby declare that all the information furnished above is true, complete, and correct to the best of my knowledge and belief.';
 
 export const FRESHER_EXPERIENCE_TEXT =
-  'No formal work experience yet, but eager to learn and develop professional skills.';
+  'Fresher — no formal work experience yet, eager to learn and contribute effectively.';
+
+export const CV_TEMPLATE_OPTIONS: ReadonlyArray<{
+  id: CvTemplateId;
+  label: string;
+  accent: string;
+  tint: string;
+  showsPhoto: boolean;
+}> = [
+  {
+    id: 'classic',
+    label: 'Classic BD',
+    accent: '#1E3A5F',
+    tint: '#F4F7FB',
+    showsPhoto: true,
+  },
+  {
+    id: 'modern',
+    label: 'Modern',
+    accent: '#0F4C5C',
+    tint: '#F1F7F8',
+    showsPhoto: true,
+  },
+  {
+    id: 'minimal',
+    label: 'Minimal ATS',
+    accent: '#111827',
+    tint: '#F9FAFB',
+    showsPhoto: false,
+  },
+];
+
+export const CV_EXAM_OPTIONS = [
+  'S.S.C',
+  'Dakhil',
+  'H.S.C',
+  'Alim',
+  'Diploma',
+  'Honours / B.A.',
+  'B.S.S / B.B.A',
+  'B.Sc',
+  'Fazil',
+  'Masters / M.A.',
+  'M.S.S / M.B.A',
+  'M.Sc',
+  'Kamil',
+] as const;
 
 export const CV_SKILL_OPTIONS = [
-  'Communication Skills',
-  'Computer Literacy',
   'Microsoft Word, Excel & PowerPoint',
-  'Internet & Email Management',
+  'Computer Literacy & Typing (Bangla/English)',
+  'Internet, Email & Office Management',
+  'Communication & Presentation',
   'Problem Solving',
   'Time Management',
   'Teamwork & Leadership',
-  'Creativity & Adaptability',
+  'Customer Service',
 ] as const;
 
 export const CV_INTEREST_OPTIONS = [
   'Reading and Learning',
   'Technology',
+  'Traveling',
+  'Social Work / Volunteering',
   'Creative Activities',
-  'Professional Development',
 ] as const;
 
 export const CV_ENGLISH_LEVELS = ['Basic', 'Intermediate', 'Fluent'] as const;
+export const CV_LANGUAGE_LEVELS: CvLanguageProficiency[] = ['High', 'Medium', 'Low'];
+export const CV_BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const;
+export const CV_RELIGIONS = ['Islam', 'Hinduism', 'Christianity', 'Buddhism', 'Other'] as const;
+
+export function getTemplateMeta(template: CvTemplateId) {
+  return CV_TEMPLATE_OPTIONS.find((t) => t.id === template) || CV_TEMPLATE_OPTIONS[0];
+}
+
+export function getAllSkills(data: CvData): string[] {
+  const merged = [...data.skills, ...(data.customSkills || [])]
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return Array.from(new Set(merged));
+}
+
+export function getEffectivePresentAddress(data: CvData): string {
+  return (data.presentAddress || data.address || '').trim();
+}
+
+export function getEffectivePermanentAddress(data: CvData): string {
+  if (data.sameAsPresentAddress) return getEffectivePresentAddress(data);
+  return (data.permanentAddress || '').trim();
+}
 
 export function createDefaultCvData(): CvData {
   return {
+    template: 'classic',
     fullName: '',
+    targetPosition: '',
+    photoDataUrl: '',
     phone: '',
     email: '',
     address: '',
+    presentAddress: '',
+    permanentAddress: '',
+    sameAsPresentAddress: false,
     portfolioLink: '',
     careerObjective: DEFAULT_CAREER_OBJECTIVE,
     fathersName: '',
     mothersName: '',
     dateOfBirth: '',
-    nationality: '',
+    nationality: 'Bangladeshi',
+    religion: '',
+    bloodGroup: '',
+    nidNumber: '',
+    homeDistrict: '',
     gender: '',
     maritalStatus: '',
     educations: [
-      { id: 'edu_1', qualification: '', institution: '', board: '', year: '', result: '' },
-      { id: 'edu_2', qualification: '', institution: '', board: '', year: '', result: '' },
+      {
+        id: 'edu_1',
+        qualification: 'H.S.C',
+        groupOrMajor: '',
+        institution: '',
+        board: '',
+        year: '',
+        result: '',
+      },
+      {
+        id: 'edu_2',
+        qualification: 'S.S.C',
+        groupOrMajor: '',
+        institution: '',
+        board: '',
+        year: '',
+        result: '',
+      },
     ],
     skills: [],
+    customSkills: [],
     isFresher: false,
     experiences: [
       {
@@ -68,46 +204,146 @@ export function createDefaultCvData(): CvData {
         achievements: '',
       },
     ],
-    projects: ['', ''],
+    trainings: [
+      {
+        id: 'trn_1',
+        courseName: '',
+        institution: '',
+        duration: '',
+        year: '',
+      },
+    ],
+    projects: [''],
     certificates: '',
     englishLevel: 'Intermediate',
     otherLanguage: '',
-    interests: [...CV_INTEREST_OPTIONS],
+    languages: [
+      { id: 'lang_bn', language: 'Bengali', reading: 'High', writing: 'High', speaking: 'High' },
+      { id: 'lang_en', language: 'English', reading: 'High', writing: 'High', speaking: 'Medium' },
+    ],
+    interests: [],
+    referencesAvailableOnRequest: false,
+    references: [
+      {
+        id: 'ref_1',
+        name: '',
+        designation: '',
+        organization: '',
+        relation: '',
+        phone: '',
+        email: '',
+      },
+      {
+        id: 'ref_2',
+        name: '',
+        designation: '',
+        organization: '',
+        relation: '',
+        phone: '',
+        email: '',
+      },
+    ],
     signatureText: '',
+    signatureImageDataUrl: '',
+    declarationText: DEFAULT_DECLARATION,
     declarationDate: '',
   };
+}
+
+function normalizeLanguageLevel(raw: unknown): CvLanguageProficiency {
+  if (raw === 'High' || raw === 'Medium' || raw === 'Low') return raw;
+  return 'Medium';
 }
 
 export function loadCvDraft(): CvData {
   const defaults = createDefaultCvData();
   if (typeof window === 'undefined') return defaults;
   try {
-    const raw = localStorage.getItem(CV_DRAFT_STORAGE_KEY);
+    const raw =
+      localStorage.getItem(CV_DRAFT_STORAGE_KEY) ||
+      localStorage.getItem(LEGACY_CV_DRAFT_STORAGE_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<CvData>;
+
+    const template: CvTemplateId =
+      parsed.template === 'classic' || parsed.template === 'modern' || parsed.template === 'minimal'
+        ? parsed.template
+        : 'classic';
+
+    const presentAddr =
+      typeof parsed.presentAddress === 'string' && parsed.presentAddress.trim()
+        ? parsed.presentAddress
+        : typeof parsed.address === 'string'
+        ? parsed.address
+        : '';
+
+    const normalizedLanguages: CvLanguageEntry[] =
+      Array.isArray(parsed.languages) && parsed.languages.length > 0
+        ? parsed.languages.map((l, idx) => ({
+            id: typeof l?.id === 'string' && l.id ? l.id : `lang_${idx + 1}`,
+            language: typeof l?.language === 'string' ? l.language : '',
+            reading: normalizeLanguageLevel(l?.reading),
+            writing: normalizeLanguageLevel(l?.writing),
+            speaking: normalizeLanguageLevel(l?.speaking),
+          }))
+        : defaults.languages;
+
     return {
       ...defaults,
       ...parsed,
+      template,
+      presentAddress: presentAddr,
+      address: presentAddr,
+      permanentAddress:
+        typeof parsed.permanentAddress === 'string' ? parsed.permanentAddress : '',
+      sameAsPresentAddress: Boolean(parsed.sameAsPresentAddress),
+      nationality:
+        typeof parsed.nationality === 'string' && parsed.nationality.trim()
+          ? parsed.nationality
+          : 'Bangladeshi',
       educations:
         Array.isArray(parsed.educations) && parsed.educations.length > 0
-          ? parsed.educations
+          ? parsed.educations.map((e, idx) => ({
+              id: typeof e?.id === 'string' && e.id ? e.id : `edu_${idx + 1}`,
+              qualification: typeof e?.qualification === 'string' ? e.qualification : '',
+              groupOrMajor: typeof e?.groupOrMajor === 'string' ? e.groupOrMajor : '',
+              institution: typeof e?.institution === 'string' ? e.institution : '',
+              board: typeof e?.board === 'string' ? e.board : '',
+              year: typeof e?.year === 'string' ? e.year : '',
+              result: typeof e?.result === 'string' ? e.result : '',
+            }))
           : defaults.educations,
       skills: Array.isArray(parsed.skills) ? parsed.skills : defaults.skills,
+      customSkills: Array.isArray(parsed.customSkills) ? parsed.customSkills : [],
       experiences:
         Array.isArray(parsed.experiences) && parsed.experiences.length > 0
           ? parsed.experiences
           : defaults.experiences,
+      trainings:
+        Array.isArray(parsed.trainings) && parsed.trainings.length > 0
+          ? parsed.trainings
+          : defaults.trainings,
       projects:
         Array.isArray(parsed.projects) && parsed.projects.length > 0
           ? parsed.projects
           : defaults.projects,
+      languages: normalizedLanguages,
       interests: Array.isArray(parsed.interests) ? parsed.interests : defaults.interests,
+      referencesAvailableOnRequest: Boolean(parsed.referencesAvailableOnRequest),
+      references:
+        Array.isArray(parsed.references) && parsed.references.length > 0
+          ? parsed.references
+          : defaults.references,
       englishLevel:
         parsed.englishLevel === 'Basic' ||
         parsed.englishLevel === 'Intermediate' ||
         parsed.englishLevel === 'Fluent'
           ? parsed.englishLevel
           : 'Intermediate',
+      declarationText:
+        typeof parsed.declarationText === 'string' && parsed.declarationText.trim()
+          ? parsed.declarationText
+          : DEFAULT_DECLARATION,
     };
   } catch {
     return defaults;
@@ -117,7 +353,13 @@ export function loadCvDraft(): CvData {
 export function saveCvDraft(data: CvData): void {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(CV_DRAFT_STORAGE_KEY, JSON.stringify(data));
+    localStorage.setItem(
+      CV_DRAFT_STORAGE_KEY,
+      JSON.stringify({
+        ...data,
+        address: data.presentAddress || data.address || '',
+      })
+    );
   } catch {
     // Ignore storage quota errors
   }
@@ -133,17 +375,20 @@ function esc(raw: string): string {
 
 export function buildCvNoteHtml(data: CvData): string {
   const name = data.fullName.trim() || 'YOUR FULL NAME';
+  const presentAddr = getEffectivePresentAddress(data);
+  const permanentAddr = getEffectivePermanentAddress(data);
   const contactParts: string[] = [];
-  if (data.phone.trim()) contactParts.push(`Phone: ${esc(data.phone.trim())}`);
+  if (data.phone.trim()) contactParts.push(`Mobile: ${esc(data.phone.trim())}`);
   if (data.email.trim()) contactParts.push(`Email: ${esc(data.email.trim())}`);
-  if (data.address.trim()) contactParts.push(`Address: ${esc(data.address.trim())}`);
+  if (presentAddr) contactParts.push(`Present Address: ${esc(presentAddr)}`);
   if (data.portfolioLink.trim()) {
-    contactParts.push(`Portfolio / LinkedIn: ${esc(data.portfolioLink.trim())}`);
+    contactParts.push(`LinkedIn / Portfolio: ${esc(data.portfolioLink.trim())}`);
   }
 
   const filledEducations = data.educations.filter(
     (e) =>
       e.qualification.trim() ||
+      (e.groupOrMajor || '').trim() ||
       e.institution.trim() ||
       e.board.trim() ||
       e.year.trim() ||
@@ -153,16 +398,19 @@ export function buildCvNoteHtml(data: CvData): string {
   const eduRowsHtml = (filledEducations.length > 0 ? filledEducations : data.educations)
     .map(
       (e) =>
-        `<tr><td>${esc(e.qualification || '—')}</td><td>${esc(e.institution || '—')}</td><td>${esc(
-          e.board || '—'
-        )}</td><td>${esc(e.year || '—')}</td><td>${esc(e.result || '—')}</td></tr>`
+        `<tr><td>${esc(e.qualification || '—')}</td><td>${esc(
+          e.groupOrMajor || '—'
+        )}</td><td>${esc(e.institution || '—')}</td><td>${esc(e.board || '—')}</td><td>${esc(
+          e.year || '—'
+        )}</td><td>${esc(e.result || '—')}</td></tr>`
     )
     .join('');
 
+  const allSkills = getAllSkills(data);
   const skillsHtml =
-    data.skills.length > 0
-      ? `<ul>${data.skills.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`
-      : '<p>No skills selected yet.</p>';
+    allSkills.length > 0
+      ? `<ul>${allSkills.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`
+      : '<p>No skills listed yet.</p>';
 
   let expHtml = '';
   if (data.isFresher) {
@@ -185,11 +433,10 @@ export function buildCvNoteHtml(data: CvData): string {
           if (x.responsibility.trim()) items.push(`<li>${esc(x.responsibility.trim())}</li>`);
           if (x.achievements.trim()) items.push(`<li>${esc(x.achievements.trim())}</li>`);
           return [
-            `<p><strong>${esc(x.jobTitle.trim() || 'Position')}</strong></p>`,
-            x.company.trim()
-              ? `<p>Company / Institution: ${esc(x.company.trim())}</p>`
-              : '',
-            x.duration.trim() ? `<p>Duration: ${esc(x.duration.trim())}</p>` : '',
+            `<p><strong>${esc(x.jobTitle.trim() || 'Position')}</strong>${
+              x.duration.trim() ? ` (${esc(x.duration.trim())})` : ''
+            }</p>`,
+            x.company.trim() ? `<p>${esc(x.company.trim())}</p>` : '',
             items.length > 0 ? `<ul>${items.join('')}</ul>` : '',
           ].join('');
         })
@@ -197,51 +444,106 @@ export function buildCvNoteHtml(data: CvData): string {
     }
   }
 
+  const validTrainings = (data.trainings || []).filter(
+    (t) =>
+      t.courseName.trim() || t.institution.trim() || t.duration.trim() || t.year.trim()
+  );
+
   const projectItems = [
     ...data.projects.map((p) => p.trim()).filter(Boolean),
-    ...(data.certificates.trim() ? [`Certificates / Awards: ${data.certificates.trim()}`] : []),
+    ...(data.certificates.trim() ? [`Awards / Certificates: ${data.certificates.trim()}`] : []),
   ];
+
+  const validLanguages = (data.languages || []).filter((l) => l.language.trim());
 
   const personalLines = [
     data.fathersName.trim() ? `<li>Father's Name: ${esc(data.fathersName.trim())}</li>` : '',
     data.mothersName.trim() ? `<li>Mother's Name: ${esc(data.mothersName.trim())}</li>` : '',
     data.dateOfBirth.trim() ? `<li>Date of Birth: ${esc(data.dateOfBirth.trim())}</li>` : '',
-    data.nationality.trim() ? `<li>Nationality: ${esc(data.nationality.trim())}</li>` : '',
     data.gender.trim() ? `<li>Gender: ${esc(data.gender.trim())}</li>` : '',
     data.maritalStatus.trim() ? `<li>Marital Status: ${esc(data.maritalStatus.trim())}</li>` : '',
+    data.nationality.trim() ? `<li>Nationality: ${esc(data.nationality.trim())}</li>` : '',
+    data.religion.trim() ? `<li>Religion: ${esc(data.religion.trim())}</li>` : '',
+    data.bloodGroup.trim() ? `<li>Blood Group: ${esc(data.bloodGroup.trim())}</li>` : '',
+    data.nidNumber.trim() ? `<li>NID / Birth Reg.: ${esc(data.nidNumber.trim())}</li>` : '',
+    data.homeDistrict.trim() ? `<li>Home District: ${esc(data.homeDistrict.trim())}</li>` : '',
+    presentAddr ? `<li>Present Address: ${esc(presentAddr)}</li>` : '',
+    permanentAddr ? `<li>Permanent Address: ${esc(permanentAddr)}</li>` : '',
   ]
     .filter(Boolean)
     .join('');
 
+  const validRefs = (data.references || []).filter(
+    (r) =>
+      r.name.trim() ||
+      r.designation.trim() ||
+      r.organization.trim() ||
+      r.phone.trim() ||
+      r.email.trim()
+  );
+
+  const refsHtml =
+    !data.referencesAvailableOnRequest && validRefs.length > 0
+      ? validRefs
+          .map(
+            (r) =>
+              `<p><strong>${esc(r.name.trim() || 'Reference')}</strong>` +
+              `${r.designation.trim() ? `<br />${esc(r.designation.trim())}` : ''}` +
+              `${r.organization.trim() ? `, ${esc(r.organization.trim())}` : ''}` +
+              `${r.relation.trim() ? `<br />Relation: ${esc(r.relation.trim())}` : ''}` +
+              `${r.phone.trim() ? `<br />Mobile: ${esc(r.phone.trim())}` : ''}` +
+              `${r.email.trim() ? `<br />Email: ${esc(r.email.trim())}` : ''}</p>`
+          )
+          .join('')
+      : '<p>Available upon request.</p>';
+
   return [
-    `<h2>CURRICULUM VITAE — ${esc(name)}</h2>`,
+    `<h2>${esc(name)}</h2>`,
+    data.targetPosition.trim() ? `<p><strong>${esc(data.targetPosition.trim())}</strong></p>` : '',
     contactParts.length > 0 ? `<p>${contactParts.join(' · ')}</p>` : '',
+    data.photoDataUrl
+      ? `<div class="note-image-block" contenteditable="false" data-image-block="true"><img src="${data.photoDataUrl}" alt="${esc(name)} photo" referrerpolicy="no-referrer" /></div>`
+      : '',
     '<hr />',
-    '<h2>CAREER OBJECTIVE</h2>',
+    '<h3>CAREER OBJECTIVE</h3>',
     `<p>${esc(data.careerObjective.trim() || DEFAULT_CAREER_OBJECTIVE)}</p>`,
-    personalLines ? `<h2>PERSONAL INFORMATION</h2><ul>${personalLines}</ul>` : '',
-    '<h2>EDUCATIONAL QUALIFICATIONS</h2>',
-    `<table class="note-table"><thead><tr><th>Qualification</th><th>Institution</th><th>Board</th><th>Year</th><th>Result</th></tr></thead><tbody>${eduRowsHtml}</tbody></table>`,
-    '<h2>SKILLS</h2>',
-    skillsHtml,
-    '<h2>WORK EXPERIENCE</h2>',
+    '<h3>EDUCATIONAL QUALIFICATIONS</h3>',
+    `<table class="note-table"><thead><tr><th>Exam</th><th>Group / Major</th><th>Institution</th><th>Board / Univ.</th><th>Year</th><th>Result</th></tr></thead><tbody>${eduRowsHtml}</tbody></table>`,
+    '<h3>WORK EXPERIENCE</h3>',
     expHtml,
+    allSkills.length > 0 ? '<h3>SKILLS</h3>' + skillsHtml : '',
+    validTrainings.length > 0
+      ? `<h3>TRAINING &amp; CERTIFICATION</h3><table class="note-table"><thead><tr><th>Course</th><th>Institution</th><th>Duration</th><th>Year</th></tr></thead><tbody>${validTrainings
+          .map(
+            (t) =>
+              `<tr><td>${esc(t.courseName || '—')}</td><td>${esc(t.institution || '—')}</td><td>${esc(
+                t.duration || '—'
+              )}</td><td>${esc(t.year || '—')}</td></tr>`
+          )
+          .join('')}</tbody></table>`
+      : '',
     projectItems.length > 0
-      ? `<h2>PROJECTS &amp; ACHIEVEMENTS</h2><ul>${projectItems
+      ? `<h3>PROJECTS &amp; ACHIEVEMENTS</h3><ul>${projectItems
           .map((item) => `<li>${esc(item)}</li>`)
           .join('')}</ul>`
       : '',
-    '<h2>LANGUAGES</h2>',
-    `<ul><li>Bengali: Native</li><li>English: ${esc(data.englishLevel)}</li>${
-      data.otherLanguage.trim() ? `<li>Other: ${esc(data.otherLanguage.trim())}</li>` : ''
-    }</ul>`,
-    data.interests.length > 0
-      ? `<h2>INTERESTS</h2><ul>${data.interests.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`
+    validLanguages.length > 0
+      ? `<h3>LANGUAGE PROFICIENCY</h3><table class="note-table"><thead><tr><th>Language</th><th>Reading</th><th>Writing</th><th>Speaking</th></tr></thead><tbody>${validLanguages
+          .map(
+            (l) =>
+              `<tr><td>${esc(l.language)}</td><td>${esc(l.reading)}</td><td>${esc(
+                l.writing
+              )}</td><td>${esc(l.speaking)}</td></tr>`
+          )
+          .join('')}</tbody></table>`
       : '',
-    '<h2>REFERENCES</h2>',
-    '<p>Available upon request.</p>',
-    '<h2>DECLARATION</h2>',
-    `<p>${esc(DEFAULT_DECLARATION)}</p>`,
+    personalLines ? `<h3>PERSONAL INFORMATION</h3><ul>${personalLines}</ul>` : '',
+    data.interests.length > 0
+      ? `<h3>INTERESTS</h3><ul>${data.interests.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>`
+      : '',
+    `<h3>REFERENCES</h3>${refsHtml}`,
+    '<h3>DECLARATION</h3>',
+    `<p>${esc(data.declarationText.trim() || DEFAULT_DECLARATION)}</p>`,
     `<p>Signature: ${esc(data.signatureText.trim() || '__________________')} &nbsp;&nbsp; Date: ${esc(
       data.declarationDate.trim() || '__________________'
     )}</p>`,
@@ -304,6 +606,67 @@ function wrapCanvasText(
   return lines.length > 0 ? lines : [''];
 }
 
+function loadImageElement(src: string): Promise<HTMLImageElement | null> {
+  if (!src) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+function drawImageCover(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  const imgRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+  const boxRatio = w / Math.max(1, h);
+  let sx = 0;
+  let sy = 0;
+  let sw = img.naturalWidth;
+  let sh = img.naturalHeight;
+
+  if (imgRatio > boxRatio) {
+    sw = img.naturalHeight * boxRatio;
+    sx = (img.naturalWidth - sw) / 2;
+  } else {
+    sh = img.naturalWidth / boxRatio;
+    sy = (img.naturalHeight - sh) * 0.25; // Favor top/face framing for portraits
+  }
+
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+}
+
+function drawImageContain(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number
+): void {
+  const imgRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+  const boxRatio = w / Math.max(1, h);
+  let dw = w;
+  let dh = h;
+  let dx = x;
+  let dy = y;
+  if (imgRatio > boxRatio) {
+    dh = w / imgRatio;
+    dy = y + (h - dh);
+  } else {
+    dw = h * imgRatio;
+    dx = x;
+  }
+  ctx.drawImage(img, dx, dy, dw, dh);
+}
+
 function uint8ArrayToBase64(bytes: Uint8Array): string {
   const chunkSize = 0x8000;
   let binary = '';
@@ -332,20 +695,38 @@ function formatTodayDate(): string {
 }
 
 export async function renderCvToPdfBytes(data: CvData): Promise<Uint8Array> {
+  const templateMeta = getTemplateMeta(data.template);
+  const isModern = data.template === 'modern';
+  const isMinimal = data.template === 'minimal';
+
   const pageWidthPx = 1240;
   const pageHeightPx = 1754;
-  const marginX = 76;
-  const marginTop = 60;
-  const marginBottom = 58;
+  const marginX = 72;
+  const marginTop = 56;
+  const marginBottom = 56;
   const contentWidth = pageWidthPx - marginX * 2;
-  const fontFamily = '"Plus Jakarta Sans", "Noto Sans Bengali", system-ui, -apple-system, sans-serif';
+  const fontFamily =
+    '"Plus Jakarta Sans", "Noto Sans Bengali", system-ui, -apple-system, sans-serif';
 
-  const brandNavy = '#1E3A5F';
-  const brandTint = '#F8FAFC';
+  const brandColor = templateMeta.accent;
+  const brandTint = templateMeta.tint;
   const inkDark = '#0F172A';
   const inkBody = '#1F2937';
   const inkMuted = '#475569';
   const ruleColor = '#CBD5E1';
+
+  const [photoImg, sigImg] = await Promise.all([
+    templateMeta.showsPhoto && data.photoDataUrl
+      ? loadImageElement(data.photoDataUrl)
+      : Promise.resolve(null),
+    data.signatureImageDataUrl
+      ? loadImageElement(data.signatureImageDataUrl)
+      : Promise.resolve(null),
+  ]);
+
+  const presentAddr = getEffectivePresentAddress(data);
+  const permanentAddr = getEffectivePermanentAddress(data);
+  const allSkills = getAllSkills(data);
 
   const runDrawPass = (paginated: boolean) => {
     const canvases: HTMLCanvasElement[] = [];
@@ -353,14 +734,15 @@ export async function renderCvToPdfBytes(data: CvData): Promise<Uint8Array> {
     const createCanvasPage = (isFirstPage: boolean) => {
       const canvas = document.createElement('canvas');
       canvas.width = pageWidthPx;
-      canvas.height = paginated ? pageHeightPx : 3600;
+      canvas.height = paginated ? pageHeightPx : 4200;
       const ctx = canvas.getContext('2d')!;
       ctx.fillStyle = '#FFFFFF';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Crisp executive top accent strip
-      ctx.fillStyle = brandNavy;
-      ctx.fillRect(0, 0, pageWidthPx, isFirstPage ? 10 : 6);
+      if (!isMinimal) {
+        ctx.fillStyle = brandColor;
+        ctx.fillRect(0, 0, pageWidthPx, isFirstPage ? 12 : 6);
+      }
 
       canvases.push(canvas);
       return { canvas, ctx, y: marginTop };
@@ -382,7 +764,6 @@ export async function renderCvToPdfBytes(data: CvData): Promise<Uint8Array> {
         lineHeight: number;
         x?: number;
         maxWidth?: number;
-        align?: 'left' | 'center';
       }
     ) => {
       const x = opts.x ?? marginX;
@@ -393,12 +774,7 @@ export async function renderCvToPdfBytes(data: CvData): Promise<Uint8Array> {
         ensureSpace(opts.lineHeight);
         page.ctx.font = opts.font;
         page.ctx.fillStyle = opts.color;
-        if (opts.align === 'center') {
-          const w = page.ctx.measureText(line).width;
-          page.ctx.fillText(line, marginX + Math.max(0, (contentWidth - w) / 2), page.y);
-        } else {
-          page.ctx.fillText(line, x, page.y);
-        }
+        page.ctx.fillText(line, x, page.y);
         page.y += opts.lineHeight;
       }
     };
@@ -429,214 +805,66 @@ export async function renderCvToPdfBytes(data: CvData): Promise<Uint8Array> {
     const drawSectionHeading = (title: string) => {
       ensureSpace(64);
       page.y += 14;
-      page.ctx.fillStyle = brandNavy;
+
+      if (isMinimal) {
+        page.ctx.font = `700 17px ${fontFamily}`;
+        page.ctx.fillStyle = inkDark;
+        page.ctx.fillText(title, marginX, page.y);
+        page.y += 8;
+        page.ctx.fillStyle = inkDark;
+        page.ctx.fillRect(marginX, page.y, contentWidth, 1.5);
+        page.y += 22;
+        return;
+      }
+
+      if (isModern) {
+        page.ctx.fillStyle = brandTint;
+        page.ctx.fillRect(marginX, page.y - 21, contentWidth, 30);
+        page.ctx.fillStyle = brandColor;
+        page.ctx.fillRect(marginX, page.y - 21, 5, 30);
+        page.ctx.font = `700 17.5px ${fontFamily}`;
+        page.ctx.fillStyle = brandColor;
+        page.ctx.fillText(title, marginX + 16, page.y);
+        page.y += 28;
+        return;
+      }
+
+      page.ctx.fillStyle = brandColor;
       page.ctx.fillRect(marginX, page.y - 16, 4.5, 19);
-
-      page.ctx.font = `700 18.5px ${fontFamily}`;
-      page.ctx.fillStyle = brandNavy;
+      page.ctx.font = `700 17.5px ${fontFamily}`;
+      page.ctx.fillStyle = brandColor;
       page.ctx.fillText(title, marginX + 14, page.y);
-
-      page.y += 9;
+      page.y += 8;
       page.ctx.fillStyle = ruleColor;
       page.ctx.fillRect(marginX, page.y, contentWidth, 1.5);
-      page.y += 24;
+      page.y += 22;
     };
 
-    const drawSectionHeadingAt = (
-      title: string,
-      startY: number,
-      x: number,
-      width: number
-    ): number => {
-      let localY = startY + 14;
-      page.ctx.fillStyle = brandNavy;
-      page.ctx.fillRect(x, localY - 16, 4.5, 19);
+    const drawStyledTable = (
+      headers: string[],
+      rows: string[][],
+      ratios: number[],
+      fontSize = 15.5
+    ) => {
+      const colWidths = ratios.map((r, i) =>
+        i === ratios.length - 1
+          ? contentWidth -
+            ratios
+              .slice(0, -1)
+              .reduce((sum, prev) => sum + Math.round(contentWidth * prev), 0)
+          : Math.round(contentWidth * r)
+      );
 
-      page.ctx.font = `700 18.5px ${fontFamily}`;
-      page.ctx.fillStyle = brandNavy;
-      page.ctx.fillText(title, x + 14, localY);
+      const allRows = [{ cells: headers, isHeader: true }, ...rows.map((cells) => ({ cells, isHeader: false }))];
+      const cellPadX = 10;
+      const cellPadY = 9;
+      const rowLineH = fontSize + 7;
 
-      localY += 9;
-      page.ctx.fillStyle = ruleColor;
-      page.ctx.fillRect(x, localY, width, 1.5);
-      return localY + 24;
-    };
-
-    // Header Background Band
-    const todayStr = formatTodayDate();
-    const headerStartY = page.y - 26;
-    const contactRow1: string[] = [];
-    if (data.phone.trim()) contactRow1.push(`Phone: ${data.phone.trim()}`);
-    if (data.email.trim()) contactRow1.push(`Email: ${data.email.trim()}`);
-
-    const contactRow2: string[] = [];
-    if (data.address.trim()) contactRow2.push(`Address: ${data.address.trim()}`);
-    if (data.portfolioLink.trim()) contactRow2.push(`Portfolio: ${data.portfolioLink.trim()}`);
-
-    // Measure header lines to draw subtle executive background
-    page.ctx.font = `700 34px ${fontFamily}`;
-    const nameLines = wrapCanvasText(
-      page.ctx,
-      (data.fullName.trim() || 'YOUR FULL NAME').toUpperCase(),
-      contentWidth - 32
-    );
-    const estHeaderHeight =
-      76 +
-      nameLines.length * 42 +
-      (contactRow1.length > 0 ? 28 : 0) +
-      (contactRow2.length > 0 ? 28 : 0) +
-      24;
-
-    page.ctx.fillStyle = brandTint;
-    page.ctx.fillRect(marginX - 16, headerStartY, contentWidth + 32, estHeaderHeight);
-
-    // Today's Date on top-right side of page
-    page.ctx.font = `500 15.5px ${fontFamily}`;
-    page.ctx.fillStyle = inkMuted;
-    const todayLabel = `Date: ${todayStr}`;
-    const todayW = page.ctx.measureText(todayLabel).width;
-    page.ctx.fillText(todayLabel, pageWidthPx - marginX - todayW, page.y - 4);
-    page.y += 18;
-
-    drawTextLines('CURRICULUM VITAE', {
-      font: `700 21px ${fontFamily}`,
-      color: brandNavy,
-      lineHeight: 28,
-      align: 'center',
-    });
-
-    page.y += 14;
-    drawTextLines((data.fullName.trim() || 'YOUR FULL NAME').toUpperCase(), {
-      font: `700 34px ${fontFamily}`,
-      color: inkDark,
-      lineHeight: 42,
-      align: 'center',
-    });
-
-    page.y += 4;
-    if (contactRow1.length > 0) {
-      drawTextLines(contactRow1.join('   •   '), {
-        font: `500 18px ${fontFamily}`,
-        color: inkMuted,
-        lineHeight: 27,
-        align: 'center',
-      });
-    }
-
-    if (contactRow2.length > 0) {
-      drawTextLines(contactRow2.join('   •   '), {
-        font: `400 17.5px ${fontFamily}`,
-        color: inkMuted,
-        lineHeight: 26,
-        align: 'center',
-      });
-    }
-
-    page.y = Math.max(page.y + 8, headerStartY + estHeaderHeight);
-    page.ctx.fillStyle = brandNavy;
-    page.ctx.fillRect(marginX - 16, page.y, contentWidth + 32, 2.5);
-    page.y += 14;
-
-    // Career Objective
-    drawSectionHeading('CAREER OBJECTIVE');
-    drawTextLines(data.careerObjective.trim() || DEFAULT_CAREER_OBJECTIVE, {
-      font: `400 18.5px ${fontFamily}`,
-      color: inkBody,
-      lineHeight: 27,
-    });
-
-    // Personal Information (2-column grid with bold labels)
-    const personalRows: [string, string][] = [
-      ["Father's Name", data.fathersName.trim()],
-      ["Mother's Name", data.mothersName.trim()],
-      ['Date of Birth', data.dateOfBirth.trim()],
-      ['Nationality', data.nationality.trim()],
-      ['Gender', data.gender.trim()],
-      ['Marital Status', data.maritalStatus.trim()],
-    ].filter(([, val]) => Boolean(val)) as [string, string][];
-
-    if (personalRows.length > 0) {
-      drawSectionHeading('PERSONAL INFORMATION');
-      const colGap = 40;
-      const colWidth = Math.floor((contentWidth - colGap) / 2);
-
-      for (let i = 0; i < personalRows.length; i += 2) {
-        ensureSpace(32);
-        const [leftLabel, leftVal] = personalRows[i];
-        const rightPair = personalRows[i + 1];
-
-        const drawPair = (label: string, val: string, xPos: number): number => {
-          page.ctx.font = `600 18px ${fontFamily}`;
-          const labelText = `${label}: `;
-          const labelW = page.ctx.measureText(labelText).width;
-          page.ctx.fillStyle = inkDark;
-          page.ctx.fillText(labelText, xPos, page.y);
-          return drawTextLinesAt(val, page.y, {
-            font: `400 18px ${fontFamily}`,
-            color: inkBody,
-            lineHeight: 27,
-            x: xPos + labelW,
-            maxWidth: Math.max(120, colWidth - labelW),
-          });
-        };
-
-        const leftEnd = drawPair(leftLabel, leftVal, marginX);
-        let rightEnd = leftEnd;
-        if (rightPair) {
-          rightEnd = drawPair(rightPair[0], rightPair[1], marginX + colWidth + colGap);
-        }
-        page.y = Math.max(leftEnd, rightEnd);
-      }
-      page.y += 4;
-    }
-
-    // Educational Qualifications Table
-    const validEducations = data.educations.filter(
-      (e) =>
-        e.qualification.trim() ||
-        e.institution.trim() ||
-        e.board.trim() ||
-        e.year.trim() ||
-        e.result.trim()
-    );
-    if (validEducations.length > 0) {
-      drawSectionHeading('EDUCATIONAL QUALIFICATIONS');
-      const colWidths = [
-        Math.round(contentWidth * 0.2),
-        Math.round(contentWidth * 0.3),
-        Math.round(contentWidth * 0.22),
-        Math.round(contentWidth * 0.12),
-        contentWidth -
-          Math.round(contentWidth * 0.2) -
-          Math.round(contentWidth * 0.3) -
-          Math.round(contentWidth * 0.22) -
-          Math.round(contentWidth * 0.12),
-      ];
-
-      const tableRows = [
-        {
-          cells: ['Qualification', 'Institution', 'Board', 'Year', 'Result'],
-          isHeader: true,
-        },
-        ...validEducations.map((e) => ({
-          cells: [
-            e.qualification.trim() || '—',
-            e.institution.trim() || '—',
-            e.board.trim() || '—',
-            e.year.trim() || '—',
-            e.result.trim() || '—',
-          ],
-          isHeader: false,
-        })),
-      ];
-
-      const cellPadX = 12;
-      const cellPadY = 10;
-      const rowLineH = 24;
-
-      for (let rIdx = 0; rIdx < tableRows.length; rIdx += 1) {
-        const row = tableRows[rIdx];
-        page.ctx.font = row.isHeader ? `700 17.5px ${fontFamily}` : `400 17.5px ${fontFamily}`;
+      for (let rIdx = 0; rIdx < allRows.length; rIdx += 1) {
+        const row = allRows[rIdx];
+        page.ctx.font = row.isHeader
+          ? `700 ${fontSize}px ${fontFamily}`
+          : `400 ${fontSize}px ${fontFamily}`;
         const wrappedCols = row.cells.map((cell, i) =>
           wrapCanvasText(page.ctx, cell, colWidths[i] - cellPadX * 2)
         );
@@ -648,19 +876,21 @@ export async function renderCvToPdfBytes(data: CvData): Promise<Uint8Array> {
         for (let i = 0; i < row.cells.length; i += 1) {
           const w = colWidths[i];
           if (row.isHeader) {
-            page.ctx.fillStyle = brandNavy;
-            page.ctx.fillRect(curX, page.y - 19, w, rowH);
+            page.ctx.fillStyle = isMinimal ? '#F3F4F6' : brandColor;
+            page.ctx.fillRect(curX, page.y - 17, w, rowH);
           } else if (rIdx % 2 === 0) {
             page.ctx.fillStyle = brandTint;
-            page.ctx.fillRect(curX, page.y - 19, w, rowH);
+            page.ctx.fillRect(curX, page.y - 17, w, rowH);
           }
 
-          page.ctx.strokeStyle = row.isHeader ? brandNavy : '#E2E8F0';
+          page.ctx.strokeStyle = row.isHeader && !isMinimal ? brandColor : '#CBD5E1';
           page.ctx.lineWidth = 1;
-          page.ctx.strokeRect(curX, page.y - 19, w, rowH);
+          page.ctx.strokeRect(curX, page.y - 17, w, rowH);
 
-          page.ctx.font = row.isHeader ? `700 17.5px ${fontFamily}` : `400 17.5px ${fontFamily}`;
-          page.ctx.fillStyle = row.isHeader ? '#FFFFFF' : inkBody;
+          page.ctx.font = row.isHeader
+            ? `700 ${fontSize}px ${fontFamily}`
+            : `400 ${fontSize}px ${fontFamily}`;
+          page.ctx.fillStyle = row.isHeader && !isMinimal ? '#FFFFFF' : inkBody;
           wrappedCols[i].forEach((line, lineIdx) => {
             page.ctx.fillText(line, curX + cellPadX, page.y + cellPadY - 3 + lineIdx * rowLineH);
           });
@@ -669,50 +899,138 @@ export async function renderCvToPdfBytes(data: CvData): Promise<Uint8Array> {
         page.y += rowH;
       }
       page.y += 6;
+    };
+
+    // --- HEADER ---
+    const photoW = 136;
+    const photoH = 166;
+    const showPhotoBox = templateMeta.showsPhoto && Boolean(photoImg);
+    const headerTextMaxW = showPhotoBox ? contentWidth - photoW - 36 : contentWidth;
+    const headerTopY = page.y;
+
+    if (isModern) {
+      page.ctx.fillStyle = brandTint;
+      page.ctx.fillRect(0, 12, pageWidthPx, 198);
+      page.y = headerTopY + 10;
     }
 
-    // Skills (2-column clean list)
-    if (data.skills.length > 0) {
-      drawSectionHeading('SKILLS');
-      const colGap = 40;
-      const colW = Math.floor((contentWidth - colGap) / 2);
-      for (let i = 0; i < data.skills.length; i += 2) {
-        const leftSkill = data.skills[i];
-        const rightSkill = data.skills[i + 1] || '';
-        page.ctx.font = `500 18px ${fontFamily}`;
-        const leftLines = wrapCanvasText(page.ctx, leftSkill, colW - 20);
-        const rightLines = rightSkill ? wrapCanvasText(page.ctx, rightSkill, colW - 20) : [];
-        const rowLines = Math.max(leftLines.length, rightLines.length);
-        ensureSpace(rowLines * 27 + 4);
-
-        page.ctx.fillStyle = brandNavy;
-        page.ctx.beginPath();
-        page.ctx.arc(marginX + 5, page.y - 6, 3.2, 0, Math.PI * 2);
-        page.ctx.fill();
-
-        page.ctx.font = `500 18px ${fontFamily}`;
-        page.ctx.fillStyle = inkBody;
-        leftLines.forEach((l, idx) => {
-          page.ctx.fillText(l, marginX + 18, page.y + idx * 27);
-        });
-
-        if (rightSkill) {
-          page.ctx.fillStyle = brandNavy;
-          page.ctx.beginPath();
-          page.ctx.arc(marginX + colW + colGap + 5, page.y - 6, 3.2, 0, Math.PI * 2);
-          page.ctx.fill();
-
-          page.ctx.fillStyle = inkBody;
-          rightLines.forEach((l, idx) => {
-            page.ctx.fillText(l, marginX + colW + colGap + 18, page.y + idx * 27);
-          });
-        }
-        page.y += rowLines * 27;
-      }
-      page.y += 4;
+    if (data.template === 'classic') {
+      page.ctx.font = `700 13.5px ${fontFamily}`;
+      page.ctx.fillStyle = brandColor;
+      page.ctx.fillText('CURRICULUM VITAE', marginX, page.y);
+      page.y += 30;
     }
 
-    // Work Experience
+    const displayName = (data.fullName.trim() || 'YOUR FULL NAME').toUpperCase();
+    page.ctx.font = `800 32px ${fontFamily}`;
+    const nameLines = wrapCanvasText(page.ctx, displayName, headerTextMaxW);
+    for (const line of nameLines) {
+      page.ctx.fillStyle = inkDark;
+      page.ctx.fillText(line, marginX, page.y);
+      page.y += 38;
+    }
+
+    if (data.targetPosition.trim()) {
+      page.y -= 2;
+      drawTextLines(data.targetPosition.trim(), {
+        font: `600 19px ${fontFamily}`,
+        color: isMinimal ? inkMuted : brandColor,
+        lineHeight: 27,
+        maxWidth: headerTextMaxW,
+      });
+    }
+
+    page.y += 4;
+    if (presentAddr) {
+      drawTextLines(`Address: ${presentAddr}`, {
+        font: `400 16px ${fontFamily}`,
+        color: inkMuted,
+        lineHeight: 23,
+        maxWidth: headerTextMaxW,
+      });
+    }
+    if (data.phone.trim()) {
+      drawTextLines(`Mobile: ${data.phone.trim()}`, {
+        font: `500 16px ${fontFamily}`,
+        color: inkBody,
+        lineHeight: 23,
+        maxWidth: headerTextMaxW,
+      });
+    }
+    if (data.email.trim()) {
+      drawTextLines(`Email: ${data.email.trim()}`, {
+        font: `400 16px ${fontFamily}`,
+        color: inkBody,
+        lineHeight: 23,
+        maxWidth: headerTextMaxW,
+      });
+    }
+    if (data.portfolioLink.trim()) {
+      drawTextLines(`Portfolio / LinkedIn: ${data.portfolioLink.trim()}`, {
+        font: `500 15.5px ${fontFamily}`,
+        color: isMinimal ? inkMuted : brandColor,
+        lineHeight: 22,
+        maxWidth: headerTextMaxW,
+      });
+    }
+
+    if (showPhotoBox && photoImg) {
+      const px = pageWidthPx - marginX - photoW;
+      const py = headerTopY - 6;
+      page.ctx.fillStyle = '#FFFFFF';
+      page.ctx.fillRect(px - 4, py - 4, photoW + 8, photoH + 8);
+      drawImageCover(page.ctx, photoImg, px, py, photoW, photoH);
+      page.ctx.strokeStyle = isModern ? brandColor : '#94A3B8';
+      page.ctx.lineWidth = 2;
+      page.ctx.strokeRect(px - 2, py - 2, photoW + 4, photoH + 4);
+      page.y = Math.max(page.y, py + photoH + 14);
+    } else {
+      page.y += 10;
+    }
+
+    if (isModern) {
+      page.y = Math.max(page.y, 222);
+    }
+    page.ctx.fillStyle = isMinimal ? '#111827' : brandColor;
+    page.ctx.fillRect(marginX, page.y, contentWidth, 2.5);
+    page.y += 14;
+
+    // --- CAREER OBJECTIVE ---
+    drawSectionHeading('CAREER OBJECTIVE');
+    drawTextLines(data.careerObjective.trim() || DEFAULT_CAREER_OBJECTIVE, {
+      font: `400 16.5px ${fontFamily}`,
+      color: inkBody,
+      lineHeight: 25,
+    });
+
+    // --- EDUCATIONAL QUALIFICATIONS ---
+    const validEducations = data.educations.filter(
+      (e) =>
+        e.qualification.trim() ||
+        (e.groupOrMajor || '').trim() ||
+        e.institution.trim() ||
+        e.board.trim() ||
+        e.year.trim() ||
+        e.result.trim()
+    );
+    if (validEducations.length > 0) {
+      drawSectionHeading('EDUCATIONAL QUALIFICATIONS');
+      drawStyledTable(
+        ['Exam', 'Group / Major', 'Institution', 'Board / Univ.', 'Year', 'Result'],
+        validEducations.map((e) => [
+          e.qualification.trim() || '—',
+          (e.groupOrMajor || '').trim() || '—',
+          e.institution.trim() || '—',
+          e.board.trim() || '—',
+          e.year.trim() || '—',
+          e.result.trim() || '—',
+        ]),
+        [0.14, 0.17, 0.27, 0.17, 0.1, 0.15],
+        15
+      );
+    }
+
+    // --- WORK EXPERIENCE ---
     drawSectionHeading('WORK EXPERIENCE');
     const filledExps = data.experiences.filter(
       (x) =>
@@ -722,183 +1040,346 @@ export async function renderCvToPdfBytes(data: CvData): Promise<Uint8Array> {
         x.responsibility.trim() ||
         x.achievements.trim()
     );
-
     if (data.isFresher || filledExps.length === 0) {
-      drawTextLines(`For freshers: ${FRESHER_EXPERIENCE_TEXT}`, {
-        font: `400 18px ${fontFamily}`,
+      drawTextLines(FRESHER_EXPERIENCE_TEXT, {
+        font: `400 16.5px ${fontFamily}`,
         color: inkBody,
-        lineHeight: 27,
+        lineHeight: 24,
       });
     } else {
       for (const exp of filledExps) {
         ensureSpace(64);
         const roleTitle = exp.jobTitle.trim() || 'Position';
         const duration = exp.duration.trim();
-
-        page.ctx.font = `700 19px ${fontFamily}`;
+        page.ctx.font = `700 17.5px ${fontFamily}`;
         page.ctx.fillStyle = inkDark;
         page.ctx.fillText(roleTitle, marginX, page.y);
-
         if (duration) {
-          page.ctx.font = `600 17px ${fontFamily}`;
-          page.ctx.fillStyle = brandNavy;
+          page.ctx.font = `600 15.5px ${fontFamily}`;
+          page.ctx.fillStyle = isMinimal ? inkMuted : brandColor;
           const durW = page.ctx.measureText(duration).width;
           page.ctx.fillText(duration, pageWidthPx - marginX - durW, page.y);
         }
-        page.y += 26;
-
+        page.y += 23;
         if (exp.company.trim()) {
           drawTextLines(exp.company.trim(), {
-            font: `600 17.5px ${fontFamily}`,
+            font: `600 16px ${fontFamily}`,
             color: inkMuted,
-            lineHeight: 25,
+            lineHeight: 22,
           });
         }
         if (exp.responsibility.trim()) {
           drawTextLines(`•  ${exp.responsibility.trim()}`, {
-            font: `400 18px ${fontFamily}`,
+            font: `400 16px ${fontFamily}`,
             color: inkBody,
-            lineHeight: 26,
-            x: marginX + 14,
-            maxWidth: contentWidth - 14,
+            lineHeight: 23,
+            x: marginX + 12,
+            maxWidth: contentWidth - 12,
           });
         }
         if (exp.achievements.trim()) {
           drawTextLines(`•  ${exp.achievements.trim()}`, {
-            font: `400 18px ${fontFamily}`,
+            font: `400 16px ${fontFamily}`,
             color: inkBody,
-            lineHeight: 26,
-            x: marginX + 14,
-            maxWidth: contentWidth - 14,
+            lineHeight: 23,
+            x: marginX + 12,
+            maxWidth: contentWidth - 12,
           });
         }
         page.y += 6;
       }
     }
 
-    // Projects & Achievements
+    // --- SKILLS ---
+    if (allSkills.length > 0) {
+      drawSectionHeading('KEY SKILLS & COMPUTER LITERACY');
+      const colGap = 36;
+      const colW = Math.floor((contentWidth - colGap) / 2);
+      for (let i = 0; i < allSkills.length; i += 2) {
+        const leftSkill = allSkills[i];
+        const rightSkill = allSkills[i + 1] || '';
+        page.ctx.font = `500 16px ${fontFamily}`;
+        const leftLines = wrapCanvasText(page.ctx, leftSkill, colW - 18);
+        const rightLines = rightSkill ? wrapCanvasText(page.ctx, rightSkill, colW - 18) : [];
+        const rowLines = Math.max(leftLines.length, rightLines.length);
+        ensureSpace(rowLines * 24 + 4);
+
+        page.ctx.fillStyle = isMinimal ? inkDark : brandColor;
+        page.ctx.beginPath();
+        page.ctx.arc(marginX + 5, page.y - 5, 3, 0, Math.PI * 2);
+        page.ctx.fill();
+        page.ctx.fillStyle = inkBody;
+        leftLines.forEach((l, idx) => page.ctx.fillText(l, marginX + 16, page.y + idx * 24));
+
+        if (rightSkill) {
+          page.ctx.fillStyle = isMinimal ? inkDark : brandColor;
+          page.ctx.beginPath();
+          page.ctx.arc(marginX + colW + colGap + 5, page.y - 5, 3, 0, Math.PI * 2);
+          page.ctx.fill();
+          page.ctx.fillStyle = inkBody;
+          rightLines.forEach((l, idx) =>
+            page.ctx.fillText(l, marginX + colW + colGap + 16, page.y + idx * 24)
+          );
+        }
+        page.y += rowLines * 24;
+      }
+      page.y += 4;
+    }
+
+    // --- TRAINING & CERTIFICATION ---
+    const validTrainings = (data.trainings || []).filter(
+      (t) =>
+        t.courseName.trim() || t.institution.trim() || t.duration.trim() || t.year.trim()
+    );
+    if (validTrainings.length > 0) {
+      drawSectionHeading('TRAINING & CERTIFICATION');
+      drawStyledTable(
+        ['Training / Course Name', 'Institution', 'Duration', 'Year'],
+        validTrainings.map((t) => [
+          t.courseName.trim() || '—',
+          t.institution.trim() || '—',
+          t.duration.trim() || '—',
+          t.year.trim() || '—',
+        ]),
+        [0.38, 0.34, 0.16, 0.12],
+        15
+      );
+    }
+
+    // --- PROJECTS & ACHIEVEMENTS ---
     const projectLines = data.projects.map((p) => p.trim()).filter(Boolean);
     if (projectLines.length > 0 || data.certificates.trim()) {
       drawSectionHeading('PROJECTS & ACHIEVEMENTS');
       for (const proj of projectLines) {
         drawTextLines(`•  ${proj}`, {
-          font: `400 18px ${fontFamily}`,
+          font: `400 16px ${fontFamily}`,
           color: inkBody,
-          lineHeight: 26,
+          lineHeight: 23,
           x: marginX + 10,
           maxWidth: contentWidth - 10,
         });
       }
       if (data.certificates.trim()) {
-        drawTextLines(`•  Certificates / Awards: ${data.certificates.trim()}`, {
-          font: `400 18px ${fontFamily}`,
+        drawTextLines(`•  Awards / Certificates: ${data.certificates.trim()}`, {
+          font: `400 16px ${fontFamily}`,
           color: inkBody,
-          lineHeight: 26,
+          lineHeight: 23,
           x: marginX + 10,
           maxWidth: contentWidth - 10,
         });
       }
     }
 
-    // Languages & Interests (Side-by-Side 2 Columns)
-    const hasInterests = data.interests.length > 0;
-    if (hasInterests) {
-      ensureSpace(140);
-      const colGap = 44;
-      const colW = Math.floor((contentWidth - colGap) / 2);
-      const rightX = marginX + colW + colGap;
-
-      let leftY = drawSectionHeadingAt('LANGUAGES', page.y, marginX, colW);
-      leftY = drawTextLinesAt('•  Bengali: Native', leftY, {
-        font: `400 18px ${fontFamily}`,
-        color: inkBody,
-        lineHeight: 26,
-        x: marginX + 8,
-        maxWidth: colW - 8,
-      });
-      leftY = drawTextLinesAt(`•  English: ${data.englishLevel}`, leftY, {
-        font: `400 18px ${fontFamily}`,
-        color: inkBody,
-        lineHeight: 26,
-        x: marginX + 8,
-        maxWidth: colW - 8,
-      });
-      if (data.otherLanguage.trim()) {
-        leftY = drawTextLinesAt(`•  Other: ${data.otherLanguage.trim()}`, leftY, {
-          font: `400 18px ${fontFamily}`,
-          color: inkBody,
-          lineHeight: 26,
-          x: marginX + 8,
-          maxWidth: colW - 8,
-        });
-      }
-
-      let rightY = drawSectionHeadingAt('INTERESTS', page.y, rightX, colW);
-      for (const interest of data.interests) {
-        rightY = drawTextLinesAt(`•  ${interest}`, rightY, {
-          font: `400 18px ${fontFamily}`,
-          color: inkBody,
-          lineHeight: 26,
-          x: rightX + 8,
-          maxWidth: colW - 8,
-        });
-      }
-
-      page.y = Math.max(leftY, rightY) + 4;
-    } else {
-      drawSectionHeading('LANGUAGES');
-      drawTextLines(
-        [
-          '•  Bengali: Native',
-          `•  English: ${data.englishLevel}`,
-          data.otherLanguage.trim() ? `•  Other: ${data.otherLanguage.trim()}` : '',
-        ]
-          .filter(Boolean)
-          .join('     |     '),
-        {
-          font: `400 18px ${fontFamily}`,
-          color: inkBody,
-          lineHeight: 26,
-          x: marginX + 8,
-          maxWidth: contentWidth - 8,
-        }
+    // --- LANGUAGE PROFICIENCY MATRIX ---
+    const validLanguages = (data.languages || []).filter((l) => l.language.trim());
+    if (validLanguages.length > 0) {
+      drawSectionHeading('LANGUAGE PROFICIENCY');
+      drawStyledTable(
+        ['Language', 'Reading', 'Writing', 'Speaking'],
+        validLanguages.map((l) => [l.language.trim(), l.reading, l.writing, l.speaking]),
+        [0.34, 0.22, 0.22, 0.22],
+        15
       );
     }
 
-    // References
+    // --- PERSONAL INFORMATION ---
+    const personalRows: [string, string][] = [
+      ["Father's Name", data.fathersName.trim()],
+      ["Mother's Name", data.mothersName.trim()],
+      ['Date of Birth', data.dateOfBirth.trim()],
+      ['Gender', data.gender.trim()],
+      ['Marital Status', data.maritalStatus.trim()],
+      ['Nationality', data.nationality.trim()],
+      ['Religion', data.religion.trim()],
+      ['Blood Group', data.bloodGroup.trim()],
+      ['NID / Birth Reg.', data.nidNumber.trim()],
+      ['Home District', data.homeDistrict.trim()],
+      ['Present Address', presentAddr],
+      ['Permanent Address', permanentAddr],
+    ].filter(([, val]) => Boolean(val)) as [string, string][];
+
+    if (personalRows.length > 0) {
+      drawSectionHeading('PERSONAL INFORMATION');
+      const labelColW = 220;
+      const valX = marginX + labelColW + 18;
+      const valMaxW = contentWidth - labelColW - 18;
+
+      for (const [label, val] of personalRows) {
+        page.ctx.font = `400 16px ${fontFamily}`;
+        const valLines = wrapCanvasText(page.ctx, val, valMaxW);
+        ensureSpace(valLines.length * 23 + 4);
+
+        page.ctx.font = `600 16px ${fontFamily}`;
+        page.ctx.fillStyle = inkDark;
+        page.ctx.fillText(label, marginX, page.y);
+        page.ctx.fillText(':', marginX + labelColW, page.y);
+
+        const endY = drawTextLinesAt(val, page.y, {
+          font: `400 16px ${fontFamily}`,
+          color: inkBody,
+          lineHeight: 23,
+          x: valX,
+          maxWidth: valMaxW,
+        });
+        page.y = endY + 2;
+      }
+      page.y += 4;
+    }
+
+    // --- INTERESTS ---
+    if (data.interests.length > 0) {
+      drawSectionHeading('INTERESTS');
+      drawTextLines(data.interests.join('   •   '), {
+        font: `400 16px ${fontFamily}`,
+        color: inkBody,
+        lineHeight: 23,
+      });
+    }
+
+    // --- REFERENCES ---
     drawSectionHeading('REFERENCES');
-    drawTextLines('Available upon request.', {
-      font: `400 18px ${fontFamily}`,
-      color: inkBody,
-      lineHeight: 26,
-    });
+    const validRefs = (data.references || []).filter(
+      (r) =>
+        r.name.trim() ||
+        r.designation.trim() ||
+        r.organization.trim() ||
+        r.phone.trim() ||
+        r.email.trim()
+    );
+    if (data.referencesAvailableOnRequest || validRefs.length === 0) {
+      drawTextLines('Available upon request.', {
+        font: `400 16px ${fontFamily}`,
+        color: inkBody,
+        lineHeight: 23,
+      });
+    } else {
+      const colGap = 44;
+      const colW = Math.floor((contentWidth - colGap) / 2);
+      for (let i = 0; i < validRefs.length; i += 2) {
+        ensureSpace(120);
+        const startY = page.y;
+        const drawRef = (r: (typeof validRefs)[number], x: number): number => {
+          let y = startY;
+          page.ctx.font = `700 16.5px ${fontFamily}`;
+          page.ctx.fillStyle = inkDark;
+          y = drawTextLinesAt(r.name.trim() || 'Reference', y, {
+            font: `700 16.5px ${fontFamily}`,
+            color: inkDark,
+            lineHeight: 23,
+            x,
+            maxWidth: colW,
+          });
+          if (r.designation.trim()) {
+            y = drawTextLinesAt(r.designation.trim(), y, {
+              font: `500 15.5px ${fontFamily}`,
+              color: inkBody,
+              lineHeight: 22,
+              x,
+              maxWidth: colW,
+            });
+          }
+          if (r.organization.trim()) {
+            y = drawTextLinesAt(r.organization.trim(), y, {
+              font: `400 15.5px ${fontFamily}`,
+              color: inkMuted,
+              lineHeight: 22,
+              x,
+              maxWidth: colW,
+            });
+          }
+          if (r.relation.trim()) {
+            y = drawTextLinesAt(`Relation: ${r.relation.trim()}`, y, {
+              font: `400 15px ${fontFamily}`,
+              color: inkMuted,
+              lineHeight: 21,
+              x,
+              maxWidth: colW,
+            });
+          }
+          if (r.phone.trim()) {
+            y = drawTextLinesAt(`Mobile: ${r.phone.trim()}`, y, {
+              font: `500 15px ${fontFamily}`,
+              color: inkBody,
+              lineHeight: 21,
+              x,
+              maxWidth: colW,
+            });
+          }
+          if (r.email.trim()) {
+            y = drawTextLinesAt(`Email: ${r.email.trim()}`, y, {
+              font: `400 15px ${fontFamily}`,
+              color: inkBody,
+              lineHeight: 21,
+              x,
+              maxWidth: colW,
+            });
+          }
+          return y;
+        };
 
-    // Declaration
+        const leftEnd = drawRef(validRefs[i], marginX);
+        const rightEnd = validRefs[i + 1]
+          ? drawRef(validRefs[i + 1], marginX + colW + colGap)
+          : leftEnd;
+        page.y = Math.max(leftEnd, rightEnd) + 8;
+      }
+    }
+
+    // --- DECLARATION & SIGNATURE ---
     drawSectionHeading('DECLARATION');
-    drawTextLines(DEFAULT_DECLARATION, {
-      font: `400 18px ${fontFamily}`,
+    drawTextLines(data.declarationText.trim() || DEFAULT_DECLARATION, {
+      font: `400 16px ${fontFamily}`,
       color: inkBody,
-      lineHeight: 26,
+      lineHeight: 24,
     });
 
-    ensureSpace(80);
-    page.y += 34;
-    page.ctx.font = `600 18px ${fontFamily}`;
+    ensureSpace(120);
+    page.y += sigImg ? 18 : 42;
+    const sigBaseY = page.y;
+
+    if (sigImg) {
+      drawImageContain(page.ctx, sigImg, marginX, sigBaseY, 190, 62);
+      page.y = sigBaseY + 68;
+    } else if (data.signatureText.trim()) {
+      page.ctx.font = `italic 600 22px Georgia, serif`;
+      page.ctx.fillStyle = inkDark;
+      page.ctx.fillText(data.signatureText.trim(), marginX, sigBaseY + 12);
+      page.y = sigBaseY + 22;
+    }
+
+    page.ctx.strokeStyle = '#64748B';
+    page.ctx.lineWidth = 1.5;
+    page.ctx.beginPath();
+    page.ctx.moveTo(marginX, page.y);
+    page.ctx.lineTo(marginX + 220, page.y);
+    page.ctx.stroke();
+
+    const dateStr = data.declarationDate.trim() || formatTodayDate();
+    page.ctx.font = `600 16px ${fontFamily}`;
     page.ctx.fillStyle = inkDark;
-    const sigLabel = `Signature: ${data.signatureText.trim() || '____________________'}`;
-    const dateLabel = `Date: ${data.declarationDate.trim() || '____________________'}`;
-    page.ctx.fillText(sigLabel, marginX, page.y);
+    const dateLabel = `Date: ${dateStr}`;
     const dateW = page.ctx.measureText(dateLabel).width;
     page.ctx.fillText(dateLabel, pageWidthPx - marginX - dateW, page.y);
-    page.y += 18;
+
+    page.y += 22;
+    page.ctx.font = `600 15.5px ${fontFamily}`;
+    page.ctx.fillStyle = inkMuted;
+    page.ctx.fillText('Signature', marginX, page.y);
+    if (data.fullName.trim()) {
+      page.y += 20;
+      page.ctx.font = `600 15.5px ${fontFamily}`;
+      page.ctx.fillStyle = inkDark;
+      page.ctx.fillText(data.fullName.trim(), marginX, page.y);
+    }
+    page.y += 16;
 
     return { canvases, finalY: page.y };
   };
 
-  // First pass: measure and render cleanly without page slicing
+  // First pass: fit cleanly on 1 page if reasonably close, otherwise paginate gracefully
   const singlePass = runDrawPass(false);
   const maxOnePageBottom = pageHeightPx - marginBottom;
-  const maxGentleScaleBottom = 1920; // Up to ~12% over fits on 1 page without feeling squeezed
+  const maxGentleScaleBottom = 1930;
 
   let outputPages: HTMLCanvasElement[];
 
@@ -931,8 +1412,10 @@ export async function renderCvToPdfBytes(data: CvData): Promise<Uint8Array> {
       const scaledW = pageWidthPx * scale;
       const offsetX = (pageWidthPx - scaledW) / 2;
 
-      fCtx.fillStyle = brandNavy;
-      fCtx.fillRect(0, 0, pageWidthPx, 10);
+      if (!isMinimal) {
+        fCtx.fillStyle = brandColor;
+        fCtx.fillRect(0, 0, pageWidthPx, 12);
+      }
 
       fCtx.drawImage(
         singlePass.canvases[0],
@@ -948,7 +1431,6 @@ export async function renderCvToPdfBytes(data: CvData): Promise<Uint8Array> {
     }
     outputPages = [finalCanvas];
   } else {
-    // Genuinely long CV: preserve comfortable readability across 2+ clean pages
     const multiPass = runDrawPass(true);
     outputPages = multiPass.canvases;
     if (outputPages.length > 1) {
@@ -956,10 +1438,10 @@ export async function renderCvToPdfBytes(data: CvData): Promise<Uint8Array> {
       outputPages.forEach((canvas, idx) => {
         const ctx = canvas.getContext('2d')!;
         ctx.fillStyle = '#94A3B8';
-        ctx.font = `500 16px ${fontFamily}`;
-        const footer = `${idx + 1} / ${total}`;
+        ctx.font = `500 15px ${fontFamily}`;
+        const footer = `Page ${idx + 1} of ${total}`;
         const w = ctx.measureText(footer).width;
-        ctx.fillText(footer, pageWidthPx - marginX - w, pageHeightPx - 28);
+        ctx.fillText(footer, pageWidthPx - marginX - w, pageHeightPx - 26);
       });
     }
   }

@@ -28,9 +28,11 @@ export function NoteEditorScreen({ mode }: NoteEditorScreenProps) {
   const {
     activeNoteId,
     activeCursorTarget,
+    activeNotes,
     getNoteById,
     getFolderById,
     folders,
+    createNote,
     updateNote,
     togglePinNote,
     toggleFavoriteNote,
@@ -217,6 +219,59 @@ export function NoteEditorScreen({ mode }: NoteEditorScreenProps) {
     goBack();
   };
 
+  const toBengaliDigits = (num: number): string =>
+    String(num).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+
+  const fromBengaliDigits = (raw: string): string =>
+    raw.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
+
+  const computeNextNumberedTitle = (currentTitle: string): string => {
+    const trimmed = currentTitle.trim();
+    if (!trimmed) return '';
+
+    const existingSet = new Set(
+      activeNotes
+        .filter((n) => n.folderId === note.folderId)
+        .map((n) => n.title.trim().toLowerCase())
+    );
+
+    const trailingMatch = trimmed.match(/^(.*?)(?:\s+)([0-9০-৯]+)$/);
+    const useBengali = trailingMatch ? /[০-৯]/.test(trailingMatch[2]) : false;
+    const baseTitle = trailingMatch ? trailingMatch[1].trim() : trimmed;
+    let nextNum = trailingMatch
+      ? parseInt(fromBengaliDigits(trailingMatch[2]), 10) + 1
+      : 1;
+
+    if (!Number.isFinite(nextNum) || nextNum < 1) nextNum = 1;
+
+    let candidate = `${baseTitle} ${useBengali ? toBengaliDigits(nextNum) : nextNum}`;
+    while (existingSet.has(candidate.toLowerCase()) && nextNum < 999) {
+      nextNum += 1;
+      candidate = `${baseTitle} ${useBengali ? toBengaliDigits(nextNum) : nextNum}`;
+    }
+    return candidate;
+  };
+
+  const handlePullUpNewNote = () => {
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    updateNote(note.id, { title, content, images });
+    setSaveState('saved');
+
+    const nextTitle = computeNextNumberedTitle(title);
+    const created = createNote({
+      title: nextTitle,
+      content: '',
+      folderId: note.folderId,
+    });
+    if (!created) return;
+
+    showToast(nextTitle ? `New note: ${nextTitle}` : 'New note created');
+    navigate('create-note', {
+      noteId: created.id,
+      cursorTarget: { type: 'body-end' },
+    });
+  };
+
   const folder = getFolderById(note.folderId);
 
   return (
@@ -373,6 +428,7 @@ export function NoteEditorScreen({ mode }: NoteEditorScreenProps) {
         </header>
 
         <RichTextEditor
+          key={note.id}
           title={title}
           content={content}
           images={images}
@@ -382,6 +438,7 @@ export function NoteEditorScreen({ mode }: NoteEditorScreenProps) {
           autoFocusBody={mode === 'create'}
           initialCursorTarget={activeCursorTarget}
           headerOverlay
+          onPullUpNewNote={handlePullUpNewNote}
         />
 
         <FolderPickerDialog

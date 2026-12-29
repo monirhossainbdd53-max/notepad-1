@@ -1,10 +1,18 @@
-import vintageStoryImg from '../assets/images/welcome-desk.jpg';
+import banyanMorningImg from '../assets/images/proverb_banyan_morning_1798545644391.jpg';
+import villageJourneyImg from '../assets/images/proverb_village_journey_1798545645698.jpg';
+import wisdomJournalImg from '../assets/images/proverb_wisdom_journal_1798545646151.jpg';
 import { APP_CONFIG } from '../config/appConfig';
 import { Folder, Note, UserAccount } from '../types/notes';
 
 export const DEFAULT_MY_NOTES_FOLDER_ID = 'folder_my_notes_default';
 export const CV_GENERATION_FOLDER_ID = 'folder_cv_generation_system';
 export const FEATURED_STORY_NOTE_ID = 'note_featured_story_v1';
+export const LEGACY_FEATURED_STORY_TITLES = [
+  'পুরনো ডায়েরির গল্প · A Timeless Story',
+  'বটতলার ৩২ প্রবাদ · জীবনের পথচলার গল্প',
+  'বটতলার ৫২ প্রবাদ · জীবনের পথচলার গল্প',
+];
+export const FEATURED_STORY_TITLE = 'বটতলার ৬২ প্রবাদ · জীবনের পথচলার গল্প';
 
 const SEEDED_TIMESTAMP = '2026-11-20T08:00:00.000Z';
 
@@ -24,29 +32,498 @@ export const DEFAULT_FOLDERS: Folder[] = [
   },
 ];
 
+function buildImageBlock(src: string, alt: string): string {
+  return (
+    `<div class="note-image-block" contenteditable="false" data-image-block="true">` +
+    `<img src="${src}" alt="${alt}" referrerpolicy="no-referrer" draggable="false" />` +
+    `<div class="note-image-controls">` +
+    `<button type="button" class="note-img-drag" data-action="drag-image" aria-label="Drag to move image">` +
+    `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 9 2 12 5 15"></polyline><polyline points="9 5 12 2 15 5"></polyline><polyline points="15 19 12 22 9 19"></polyline><polyline points="19 9 22 12 19 15"></polyline><line x1="2" y1="12" x2="22" y2="12"></line><line x1="12" y1="2" x2="12" y2="22"></line></svg>` +
+    `</button>` +
+    `<button type="button" class="note-img-remove" data-action="remove-image" aria-label="Remove image">` +
+    `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>` +
+    `</button>` +
+    `</div>` +
+    `</div>`
+  );
+}
+
+function buildProverbLine(
+  num: string,
+  proverb: string,
+  explanation: string,
+  color: 'green' | 'blue' | 'orange' | 'purple' | 'red' | 'gray'
+): string {
+  return (
+    `<p><strong data-note-color="${color}">${num}. “${proverb}”</strong><br />` +
+    `<span data-note-color="gray">ব্যাখ্যা:</span> ${explanation}</p>`
+  );
+}
+
 const FEATURED_STORY_HTML = [
-  '<h2>পুরনো ডায়েরির পাতা ও সময়ের গল্প · A Story Written in Quiet Mornings</h2>',
-  '<p><span style="font-size: 18px;">নভেম্বরের শান্ত ভোর। পুরনো কাঠের টেবিলের কোণে পড়ে থাকা চামড়ার মলাটের ডায়েরিটা খুলতেই যেন সময়ের ধুলো সরে গেল।</span> Every great idea begins with a <strong>single quiet thought</strong>—কখনো তা বাংলায়, কখনো <em>English</em>-এ, আবার কখনো জীবনের নানা রঙের অভিজ্ঞতায়।</p>',
-  '<p>আগের দিনের <s>অগোছালো কাগজের টুকরো ও হারিয়ে যাওয়া স্মৃতি</s> এখন এক জায়গায় সাজানো থাকে। লেখার গুরুত্বপূর্ণ অংশগুলো <mark>হাইলাইট করে রাখা যায়</mark>, আর মনের গভীর অনুভূতির নিচে থাকে <u>স্পষ্ট আন্ডারলাইন ও যত্নের ছাপ</u>। <span style="font-size: 14px;">(ছোট-বড় যেকোনো ফন্ট সাইজেই নিজের মতো করে লেখা সাজানো যায়।)</span></p>',
-  `<div class="note-image-block" contenteditable="false" data-image-block="true"><img src="${vintageStoryImg}" alt="Vintage leather journal and fountain pen on an oak desk" referrerpolicy="no-referrer" draggable="false" /><div class="note-image-controls"><button type="button" class="note-img-drag" data-action="drag-image" aria-label="Drag to move image"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 9 2 12 5 15"></polyline><polyline points="9 5 12 2 15 5"></polyline><polyline points="15 19 12 22 9 19"></polyline><polyline points="19 9 22 12 19 15"></polyline><line x1="2" y1="12" x2="22" y2="12"></line><line x1="12" y1="2" x2="12" y2="22"></line></svg></button><button type="button" class="note-img-remove" data-action="remove-image" aria-label="Remove image"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button></div></div>`,
-  '<blockquote>“যে শব্দগুলো আজ লিখে রাখো, কাল সেগুলোই হয়ে ওঠে তোমার জীবনের সবচেয়ে মূল্যবান স্মৃতি।” — Write softly, remember deeply.</blockquote>',
-  '<p><strong>ভ্রমণকারীর পুরনো ডায়েরিতে ছিল নানা ভাষার ছোঁয়া (Multilingual Memories):</strong></p>',
-  '<ul><li><strong>বাংলা:</strong> প্রতিটি সকাল নতুন এক অধ্যায়ের শুরু।</li><li><strong>English:</strong> Quiet mornings turn fleeting ideas into lasting stories.</li><li><strong>हिन्दी:</strong> हर छोटा विचार एक बड़ी कहानी बन सकता है।</li><li><strong>العربية:</strong> الكلمات الصادقة تبقى في الذاكرة طويلاً.</li><li><strong>Español &amp; Français:</strong> <em>Cada día es una página nueva</em> · <em>Écrire, c’est garder le temps vivant.</em></li></ul>',
+  '<h2>বটতলার ৬২ প্রবাদ · জীবনের পথচলার গল্প</h2>',
+  '<p><span style="font-size: 17px;">কুয়াশা ভেজা এক শান্ত সকাল। গ্রামের পুরনো বটগাছের নিচে মাটির কাপে গরম চা হাতে বসে আছেন <strong>রহিম দাদু</strong>—তার সামনে বসা নাতি <em>তানভীর</em> ও নাতনি <em>মীম</em>।</span> শহর থেকে দুজনই ফিরেছে <s>বড় বড় বইয়ের ভারী তত্ত্ব ও অস্থিরতা</s> নিয়ে, কিন্তু দাদুর ঝুলিতে আছে এমন কিছু <mark data-note-highlight="true" style="background-color:#FFF1B8;color:#202124;">প্রাচীন বাঙালি প্রবাদ</mark>, যা শত বছর ধরে চলতে-ফিরতে মানুষের সবচেয়ে বড় <u>জীবন-সঙ্গী</u> হয়ে আছে।</p>',
+  buildImageBlock(
+    banyanMorningImg,
+    'বটগাছের নিচে চা খেতে খেতে দাদু, তানভীর ও মীমের গল্পের আসর'
+  ),
+  '<blockquote>“বই আমাদের তথ্য দেয়, আর প্রবাদ দেয় শত বছরের পোড়খাওয়া মানুষের <strong>নির্যাসের মতো সত্য অভিজ্ঞতা</strong>। প্রতিটি প্রবাদ যেন এক লাইনের একেকটি বাতিঘর।” — রহিম দাদু</blockquote>',
+
   '<hr />',
-  '<p><strong>গল্পের শেষ অংশে ভ্রমণকারীর ৩টি নিয়ম (Journey Steps):</strong></p>',
-  '<ol><li>প্রথমে মন খুলে ভাবনাগুলো লিখে ফেলুন, কোনো তাড়াহুড়ো ছাড়া।</li><li>জরুরি কাজ ও স্মৃতিগুলো Checklist ও Table দিয়ে গুছিয়ে নিন।</li><li>সবশেষে নিজের নোটের নিরাপদ Backup রাখুন—PDF বা Google Drive-এ।</li></ol>',
-  '<p><strong>আজকের চেকলিস্ট (Interactive Checklist):</strong></p>',
-  '<div class="note-check-item" data-checked="true"><span class="note-check-box" role="checkbox" aria-checked="true" tabindex="0"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span><span class="note-check-text">পুরনো ডায়েরির গল্পটি মন দিয়ে পড়া হয়েছে</span></div>',
-  '<div class="note-check-item" data-checked="false"><span class="note-check-box" role="checkbox" aria-checked="false" tabindex="0"></span><span class="note-check-text">Write your own next chapter inside My Notes</span></div>',
-  '<p><strong>গল্পের সময়রেখা (Story Timeline Table):</strong></p>',
-  '<table class="note-table"><thead><tr><th>অধ্যায় / Chapter</th><th>ভাবনা / Memory</th><th>অবস্থা / Status</th></tr></thead><tbody><tr><td>ভোরের ডায়েরি</td><td>পুরনো কলম আর কাঠের টেবিল</td><td>সংরক্ষিত (Saved)</td></tr><tr><td>নতুন শুরু</td><td>Every note stays synced &amp; safe</td><td>চলমান (Active)</td></tr></tbody></table>',
-  `<p>আরও জানতে বা আপনার সংরক্ষিত গল্পের ভুবনে ফিরে যেতে ভিজিট করুন: <a href="${APP_CONFIG.officialSpaceUrl}" target="_blank" rel="noopener noreferrer">${APP_CONFIG.appName} Official Space</a>।</p>`,
+
+  '<h3 data-note-color="green">পর্ব ১ · ভোরের শুরু: সময়, পরিশ্রম ও উদ্যোগ</h3>',
+  '<p><em>তানভীর দীর্ঘশ্বাস ফেলে বলল, “দাদু, সব কাজ জমে গেছে। কোথা থেকে শুরু করব বুঝতে পারছি না।” দাদু মৃদু হেসে প্রথম দশটি প্রবাদের ঝাঁপি খুললেন।</em></p>',
+
+  buildProverbLine(
+    '১',
+    'সময়ের এক ফোঁড়, অসময়ের দশ ফোঁড়।',
+    'কোনো সমস্যা বা কাজ শুরুতেই সময়মতো সামলে নিলে সামান্য চেষ্টাতেই সমাধান হয়; কিন্তু দেরি করলে পরে দশগুণ বেশি কষ্ট ও সময় ব্যয় করতে হয়।',
+    'green'
+  ),
+  buildProverbLine(
+    '২',
+    'উঠন্ত মুলো পত্তনেই চেনা যায়।',
+    'কোনো মানুষ, কাজ বা পরিকল্পনার <u>শুরুর লক্ষণ দেখেই</u> তার ভবিষ্যৎ ও সম্ভাব্য ফলাফল সম্পর্কে পরিষ্কার ধারণা পাওয়া যায়।',
+    'green'
+  ),
+  buildProverbLine(
+    '৩',
+    'ইচ্ছা থাকলে উপায় হয়।',
+    'মনে যদি সত্যিকারের দৃঢ় সংকল্প থাকে, তবে পথ যতই কঠিন হোক না কেন মানুষ ঠিকই সমাধানের পথ খুঁজে বের করে নেয়।',
+    'blue'
+  ),
+  buildProverbLine(
+    '৪',
+    'পরিশ্রমই সৌভাগ্যের প্রসূতি।',
+    'কেবল ভাগ্যের ওপর বসে না থেকে <em>নিরলস পরিশ্রম</em> করলেই জীবনে সত্যিকারের সাফল্য ও সমৃদ্ধি জন্ম নেয়।',
+    'blue'
+  ),
+  buildProverbLine(
+    '৫',
+    'কাঁচায় না নোয়ালে বাঁশ, পাকলে করে ট্যাশ ট্যাশ।',
+    'ছোটবেলা বা শুরুর দিকেই ভালো অভ্যাস ও শৃঙ্খলা গড়ে তুলতে হয়; বয়স বা সময় পেরিয়ে গেলে স্বভাব ও ভুল বদলানো কঠিন হয়ে পড়ে।',
+    'orange'
+  ),
+  buildProverbLine(
+    '৬',
+    'কষ্ট না করলে কেষ্ট মেলে না।',
+    'জীবনে বড় বা মূল্যবান কিছু অর্জন করতে চাইলে ত্যাগ, ধৈর্য ও কঠোর পরিশ্রম অপরিহার্য—সহজ পথে স্থায়ী সাফল্য আসে না।',
+    'green'
+  ),
+  buildProverbLine(
+    '৭',
+    'চকচক করলেই সোনা হয় না।',
+    'বাইরের জাঁকজমক, সুন্দর কথা বা ঝলমলে চেহারা দেখে কাউকে বা কোনো কিছুকে <s>অন্ধভাবে বিশ্বাস</s> করা ঠিক নয়; আসল মূল্য ভেতরের গুণে।',
+    'red'
+  ),
+  buildProverbLine(
+    '৮',
+    'দশে মিলে করি কাজ, হারি জিতি নাহি লাজ।',
+    'একাকী কঠিন কাজে ভয় থাকলেও সবার সাথে মিলেমিশে ও দলবদ্ধভাবে কাজ করলে কাজ সহজ হয়, আর তাতে ব্যর্থ হলেও লজ্জা থাকে না।',
+    'blue'
+  ),
+  buildProverbLine(
+    '৯',
+    'অসময়ের বন্ধুই প্রকৃত বন্ধু।',
+    'সুখে-শান্তিতে অনেকেই পাশে থাকে, কিন্তু <mark data-note-highlight="true" style="background-color:#FFF1B8;color:#202124;">বিপদের দিনে যে হাত ধরে রাখে</mark>, সেই একমাত্র আসল বন্ধু।',
+    'purple'
+  ),
+  buildProverbLine(
+    '১০',
+    'বিন্দু বিন্দু জলেই সিন্ধু হয়।',
+    'প্রতিদিনের ছোট ছোট সঞ্চয়, জ্ঞান ও সৎ চেষ্টা ধীরে ধীরে জমে একসময় বিশাল সাফল্য বা সম্পদে পরিণত হয়।',
+    'green'
+  ),
+
+  '<hr />',
+
+  '<h3 data-note-color="orange">পর্ব ২ · বাঁকের পথ: সতর্কতা, বুদ্ধিমত্তা ও সঙ্গ</h3>',
+  '<p><em>চায়ের কাপ শেষ করে দাদু দুজনকে নিয়ে বেরোলেন গ্রামের আঁকাবাঁকা মেঠোপথে। রোদ বাড়ছে, ধানক্ষেতে বাতাসের ঢেউ। “মীম,” দাদু বললেন, “চলতে-ফিরতে পা যেন ফসকে না যায়—তার জন্য এই প্রবাদগুলো মনে রেখো।”</em></p>',
+  buildImageBlock(
+    villageJourneyImg,
+    'সকালের রোদে সবুজ ধানক্ষেত ও পুকুরের পাশ দিয়ে গ্রামের আঁকাবাঁকা পথ'
+  ),
+
+  buildProverbLine(
+    '১১',
+    'অল্প বিদ্যা ভয়ংকরী।',
+    'কোনো বিষয়ে আধা-অসম্পূর্ণ জ্ঞান নিয়ে বড়াই করা বা বড় সিদ্ধান্ত নেওয়া নিজের ও অন্যের জন্য বিপজ্জনক হয়ে উঠতে পারে।',
+    'red'
+  ),
+  buildProverbLine(
+    '১২',
+    'ভাবিয়া করিও কাজ, করিয়া ভাবিও না।',
+    'যেকোনো গুরুত্বপূর্ণ কাজ করার আগেই তার ভালো-মন্দ ও পরিণতি নিয়ে গভীরভাবে চিন্তা করা উচিত; ভুল করার পর অনুশোচনা করে লাভ হয় না।',
+    'orange'
+  ),
+  buildProverbLine(
+    '১৩',
+    'লোভে পাপ, পাপে মৃত্যু।',
+    'অতিরিক্ত ও অন্যায় লোভ মানুষকে ভুল পথে টেনে নেয়, যা শেষ পর্যন্ত তার মান-সম্মান, শান্তি বা জীবনের সর্বনাশ ডেকে আনে।',
+    'red'
+  ),
+  buildProverbLine(
+    '১৪',
+    'সাবধানের মার নেই।',
+    'যেকোনো কাজ বা সিদ্ধান্তে আগে থেকে সতর্ক ও সচেতন থাকলে অপ্রত্যাশিত বিপদ ও ক্ষতি থেকে অনেকটাই নিরাপদ থাকা যায়।',
+    'blue'
+  ),
+  buildProverbLine(
+    '১৫',
+    'চোর পালালে বুদ্ধি বাড়ে।',
+    'বিপদ বা ক্ষতি হয়ে যাওয়ার পর অনেকের মাথায় তখন করণীয় কাজটি মনে পড়ে—অর্থাৎ <s>দেরিতে আসা সতর্কতা</s> কোনো কাজে আসে না।',
+    'gray'
+  ),
+  buildProverbLine(
+    '১৬',
+    'যেমন কর্ম তেমন ফল।',
+    'মানুষ যেমন কাজ করে, ভালো হোক বা মন্দ—সময়ের সাথে সাথে সে ঠিক তার কাজের অনুরূপ প্রতিদানই ফিরে পায়।',
+    'purple'
+  ),
+  buildProverbLine(
+    '১৭',
+    'আগে দর্শনধারী, পরে গুণবিচারী।',
+    'মানুষ সাধারণত প্রথমে কোনো ব্যক্তি বা জিনিসের বাইরের সৌন্দর্য ও পরিপাটি রূপ দেখে আকৃষ্ট হয়, পরে তার ভেতরের গুণ বিচার করে।',
+    'orange'
+  ),
+  buildProverbLine(
+    '১৮',
+    'বজ্র আঁটুনি ফস্কা গেরো।',
+    'বাইরে থেকে খুব কঠোর নিয়ম বা বিশাল প্রস্তুতি দেখালেও মূল ও জরুরি জায়গায় সামান্য দুর্বলতার কারণে পুরো আয়োজন ব্যর্থ হয়ে যাওয়া।',
+    'red'
+  ),
+  buildProverbLine(
+    '১৯',
+    'অতি চালাকের গলায় দড়ি।',
+    'প্রয়োজনের চেয়ে বেশি চতুরতা বা অন্যকে ঠকানোর চেষ্টা করলে মানুষ অনেক সময় নিজের পাতা ফাঁদে নিজেই আটকে পড়ে।',
+    'red'
+  ),
+  buildProverbLine(
+    '২০',
+    'এক ঢিলে দুই পাখি মারা।',
+    'বুদ্ধিমত্তার সাথে এমন একটি উদ্যোগ নেওয়া, যাতে একই সময় ও পরিশ্রমে দুটি আলাদা উপকারী কাজ একসাথে সম্পন্ন হয়।',
+    'green'
+  ),
+  buildProverbLine(
+    '২১',
+    'সৎসঙ্গে স্বর্গবাস, অসৎসঙ্গে সর্বনাশ।',
+    'ভালো ও নীতিবান মানুষের সঙ্গ চরিত্র ও ভবিষ্যৎ সুন্দর করে; অন্যদিকে খারাপ সঙ্গ মানুষকে ধীরে ধীরে ধ্বংসের দিকে নিয়ে যায়।',
+    'blue'
+  ),
+
+  '<hr />',
+
+  '<h3 data-note-color="purple">পর্ব ৩ · ঝড়ের পর রোদ: ধৈর্য, সততা ও মনের জোর</h3>',
+  '<p><em>দুপুরের আগেই বাড়ি ফিরে জানালার পাশে বসে তানভীর তার নোটবুক খুলল। মীমও মন দিয়ে দাদুর শেষের এগারোটি প্রবাদ লিখে নিতে শুরু করল—যেগুলো মনের ভেতরের শান্তি ধরে রাখার চাবিকাঠি।</em></p>',
+  buildImageBlock(
+    wisdomJournalImg,
+    'রোদেলা জানালার পাশে কাঠের টেবিলে খোলা নোটবুক, কলম ও চায়ের কাপ'
+  ),
+
+  buildProverbLine(
+    '২২',
+    'ধর্মের কল বাতাসে নড়ে।',
+    'অন্যায় ও মিথ্যা সাময়িকভাবে চাপা থাকলেও <u>সত্য কখনো লুকিয়ে থাকে না</u>; একদিন না একদিন তা নিজের শক্তিতেই সবার সামনে প্রকাশ পায়।',
+    'purple'
+  ),
+  buildProverbLine(
+    '২৩',
+    'এক হাতে তালি বাজে না।',
+    'যেকোনো ঝগড়া, ভুল বোঝাবুঝি বা বড় ঘটনার পেছনে সাধারণত এক পক্ষ নয়, বরং উভয় পক্ষেরই কিছুটা ভূমিকা বা দায় থাকে।',
+    'orange'
+  ),
+  buildProverbLine(
+    '২৪',
+    'যে সয় সে রয়।',
+    'কঠিন সময়, সমালোচনা বা বাধা ধৈর্যের সাথে সহ্য করার ক্ষমতা যার আছে, দীর্ঘমেয়াদে জীবনে সেই টিকে থাকে ও জয়ী হয়।',
+    'green'
+  ),
+  buildProverbLine(
+    '২৫',
+    'মৌনতা সম্মতির লক্ষণ।',
+    'কোনো প্রস্তাব বা সিদ্ধান্তের পর কেউ যদি কোনো প্রতিবাদ না করে নীরব থাকে, তবে সাধারণত ধরে নেওয়া হয় যে সে তাতে সম্মত।',
+    'gray'
+  ),
+  buildProverbLine(
+    '২৬',
+    'বোবার শত্রু নেই।',
+    'অপ্রয়োজনীয় তর্ক, গীবত বা কটু কথা না বলে সংযত ও শান্ত থাকলে অনেক ঝামেলা এবং শত্রুতা সহজেই এড়িয়ে চলা যায়।',
+    'blue'
+  ),
+  buildProverbLine(
+    '২৭',
+    'সবুরে মেওয়া ফলে।',
+    'তাড়াহুড়ো না করে ধৈর্য ধরে অপেক্ষা ও চেষ্টা চালিয়ে গেলে শেষে মিষ্টি, স্থায়ী এবং <mark data-note-highlight="true" style="background-color:#FFF1B8;color:#202124;">সর্বোত্তম ফলাফল</mark> লাভ করা যায়।',
+    'green'
+  ),
+  buildProverbLine(
+    '২৮',
+    'নাচতে না জানলে উঠান বাঁকা।',
+    'নিজের অযোগ্যতা, অলসতা বা ভুল স্বীকার না করে অযথা পরিস্থিতি কিংবা অন্যের ওপর দোষ চাপানোর প্রবণতা।',
+    'orange'
+  ),
+  buildProverbLine(
+    '২৯',
+    'আপন ভালো তো জগৎ ভালো।',
+    'নিজের মন, আচরণ ও দৃষ্টিভঙ্গি যদি সৎ এবং সুন্দর হয়, তবে পুরো পৃথিবী ও চারপাশের মানুষও অনেক বেশি সুন্দর হয়ে ধরা দেয়।',
+    'purple'
+  ),
+  buildProverbLine(
+    '৩০',
+    'অভাবে স্বভাব নষ্ট।',
+    'তীব্র অভাব বা চাপ মানুষের নৈতিকতা ও শান্ত স্বভাবকে অনেক সময় পরীক্ষার মুখে ফেলে দেয়, তাই মিতব্যয়িতা ও সঞ্চয় জরুরি।',
+    'red'
+  ),
+  buildProverbLine(
+    '৩১',
+    'যত গর্জে তত বর্ষে না।',
+    'যারা কথায় অনেক বড় বড় হুমকি বা ফাঁকা আওয়াজ দেয়, বাস্তবে কাজের সময় তাদের কাছ থেকে তেমন কিছুই দেখা যায় না।',
+    'gray'
+  ),
+  buildProverbLine(
+    '৩২',
+    'যেখানে বাঘের ভয়, সেখানেই সন্ধ্যা হয়।',
+    'মানুষ যে বিপদ বা অনাকাঙ্ক্ষিত পরিস্থিতিকে সবচেয়ে বেশি ভয় পায়, অদ্ভুতভাবে অনেক সময় সেই পরিস্থিতির মুখোমুখিই হতে হয়—তাই ভয় না পেয়ে সাহসী হতে হয়।',
+    'purple'
+  ),
+
+  '<hr />',
+
+  '<h3 data-note-color="red">পর্ব ৪ · মুরুব্বীদের আসর: কড়া, বাস্তববাদী ও রসালে বচন</h3>',
+  '<p><em>বিকেল গড়াতেই উঠানে পাড়ার মুরুব্বীরা এসে বসলেন। দাদু হাসতে হাসতে বললেন, “তানভীর, এবার শোনো আমাদের গ্রামের আসল কড়া বচনগুলো—নরম কথায় যা কাজ না হয়, এই কুড়িটা প্রবাদ তা এক লাইনেই বুঝিয়ে দেয়!”</em></p>',
+
+  buildProverbLine(
+    '৩৩',
+    'মাইরের উপর ঔষধ নাই।',
+    'অতিরিক্ত বেয়াদবি, একগুঁয়েমি বা দুষ্টুমি যখন কোনো মিষ্টি কথায় থামে না, তখন কড়া শাসনই শেষ সমাধান—মুরুব্বীরা ঠাট্টা ও শাসনের সুরে কথাটা বলেন।',
+    'red'
+  ),
+  buildProverbLine(
+    '৩৪',
+    'সোজা আঙুলে ঘি ওঠে না।',
+    'সবসময় খুব ভদ্র ও নরমভাবে বললে অনেক কাজই হয় না; কখনো কখনো কৌশল বা একটু শক্ত অবস্থান নিতে হয়।',
+    'orange'
+  ),
+  buildProverbLine(
+    '৩৫',
+    'যেমন কুকুর, তেমন মুগুর।',
+    'অন্যজন যেমন আচরণ করবে বা যতটা জটিল হবে, পরিস্থিতি সামলাতে তার সাথে ঠিক তেমনভাবেই জবাব দিতে হয়।',
+    'red'
+  ),
+  buildProverbLine(
+    '৩৬',
+    'ঠেলার নাম বাবাজি।',
+    'অনেক মানুষ স্বেচ্ছায় কোনো দায়িত্ব বা নিয়ম মানে না, কিন্তু <mark data-note-highlight="true" style="background-color:#FFF1B8;color:#202124;">বিপদ বা চাপে পড়লেই</mark> ঠিক বাধ্য হয়ে মেনে নেয়।',
+    'orange'
+  ),
+  buildProverbLine(
+    '৩৭',
+    'কিল খেয়ে কিল চুরি করা।',
+    'শক্তিমান কারও কাছে অপমানিত বা মার খাওয়ার পরও লজ্জা কিংবা ভয়ের কারণে সে কথা কাউকে না বলে চুপচাপ চেপে যাওয়া।',
+    'gray'
+  ),
+  buildProverbLine(
+    '৩৮',
+    'ঘরের খেয়ে বনের মোষ তাড়ানো।',
+    'নিজের টাকা, সময় ও শ্রম খরচ করে কোনো লাভ ছাড়াই অন্যের ঝামেলা বা অকাজের পেছনে ছুটে বেড়ানো।',
+    'orange'
+  ),
+  buildProverbLine(
+    '৩৯',
+    'মায়ের চেয়ে মাসির দরদ বেশি।',
+    'মূল মানুষ বা আসল দায়িত্বশীলের চেয়ে যখন বাইরের কেউ অতিরিক্ত মায়া ও দরদ দেখানোর অভিনয় করে, তখন তা সন্দেহজনক হয়।',
+    'purple'
+  ),
+  buildProverbLine(
+    '৪০',
+    'ন্যাড়া একবারই বেলতলায় যায়।',
+    'বুদ্ধিমান মানুষ একই ভুল বারবার করে না; একবার শিক্ষা বা ধাক্কা খাওয়ার পর দ্বিতীয়বার ঠিক সতর্ক হয়ে যায়।',
+    'blue'
+  ),
+  buildProverbLine(
+    '৪১',
+    'চোরের মায়ের বড় গলা।',
+    'নিজে দোষ করেও দোষ ঢাকার জন্য উল্টো অন্যের ওপর <s>বেশি চেঁচামেচি ও জবরদস্তি</s> করা।',
+    'red'
+  ),
+  buildProverbLine(
+    '৪২',
+    'চোরের দশদিন, গৃহস্থের একদিন।',
+    'অন্যায়কারী বা ধোঁকাবাজ অনেকদিন ধরে পার পেয়ে গেলেও একদিন ঠিক ধরা পড়ে যায়—আর সেই একদিনই তার সব চালাকির শেষ।',
+    'red'
+  ),
+  buildProverbLine(
+    '৪৩',
+    'গাধা পিটে ঘোড়া হয় না।',
+    'যার মধ্যে কোনো কিছুর মূল যোগ্যতা বা আগ্রহ নেই, তাকে যতই চাপ বা প্রশিক্ষণ দেওয়া হোক, আসল পরিবর্তন আসে না।',
+    'gray'
+  ),
+  buildProverbLine(
+    '৪৪',
+    'খাল কেটে কুমির আনা।',
+    'নিজের বোকামি বা ভুল সিদ্ধান্তের মাধ্যমে নিজেই বড় বিপদ ও অশান্তি ডেকে এনে ঘরের ভেতরে তোলা।',
+    'red'
+  ),
+  buildProverbLine(
+    '৪৫',
+    'বানরের গলায় মুক্তার মালা।',
+    'যে মানুষ কোনো কিছুর আসল মূল্য বোঝে না, তার হাতে দামি জিনিস বা বড় সুযোগ পড়লে সেটার কদর হয় না।',
+    'orange'
+  ),
+  buildProverbLine(
+    '৪৬',
+    'অধিক সন্ন্যাসীতে গাজন নষ্ট।',
+    'একই কাজে অতিরিক্ত মানুষ বা মতামত জড়ো হলে শৃঙ্খলা ভেঙে যায় এবং শেষমেশ কাজটি ঠিকমতো হয় না।',
+    'orange'
+  ),
+  buildProverbLine(
+    '৪৭',
+    'গায়ে মানে না আপনি মোড়ল।',
+    'কেউ গুরুত্ব বা সম্মান না দেওয়া সত্ত্বেও নিজে নিজেই জোর করে নেতা বা বড়লোক সেজে মাতব্বরি করা।',
+    'purple'
+  ),
+  buildProverbLine(
+    '৪৮',
+    'তেলা মাথায় তেল দেওয়া।',
+    'যার এমনিতেই অর্থ, প্রভাব বা সুবিধা আছে, তাকেই আরও বেশি তোষামোদ ও সুবিধা দেওয়ার সমাজের পুরনো স্বভাব।',
+    'gray'
+  ),
+  buildProverbLine(
+    '৪৯',
+    'শূন্য কলসি বাজে বেশি।',
+    'যার জ্ঞান বা যোগ্যতা কম, সেই সাধারণত সবচেয়ে বেশি <u>বড় বড় কথা ও ফাঁকা আওয়াজ</u> করে থাকে।',
+    'blue'
+  ),
+  buildProverbLine(
+    '৫০',
+    'দুধকলা দিয়ে কালসাপ পোষা।',
+    'অকৃতজ্ঞ বা ক্ষতিকর মানুষকে আদর-যত্ন দিয়ে বড় করা, যে সুযোগ পেলেই উল্টো নিজের ক্ষতি করে বসে।',
+    'red'
+  ),
+  buildProverbLine(
+    '৫১',
+    'কাঙালের কথা বাসি হলে ফলে।',
+    'সাধারণ বা দুর্বল মানুষের সত্যি ও ভালো উপদেশকে মানুষ প্রথমে পাত্তা দেয় না, কিন্তু পরে ঠিকই তার কথা সত্যি প্রমাণিত হয়।',
+    'green'
+  ),
+  buildProverbLine(
+    '৫২',
+    'হাতি ঘোড়া গেল তল, মশা বলে কত জল!',
+    'বড় বড় অভিজ্ঞ ও শক্তিশালী মানুষ যে কঠিন কাজ বা বিপদে হিমশিম খায়, সেখানে সামান্য ক্ষমতাসম্পন্ন কেউ অহংকার দেখিয়ে এগিয়ে আসে।',
+    'purple'
+  ),
+
+  '<hr />',
+
+  '<h3 data-note-color="orange">পর্ব ৫ · বেশি বকবক করলে এক কথায় চুপ করানোর জবাব</h3>',
+  '<p><em>সন্ধ্যা নামার আগে তানভীর জিজ্ঞেস করল, “দাদু, কেউ যদি অযথা বেশি বকবক করে, তাকে এক লাইনে থামানোর মতো কিছু কড়া কথা বলো তো!” দাদু মুচকি হেসে শেষের দশটি ধারালো জবাব যোগ করলেন।</em></p>',
+
+  buildProverbLine(
+    '৫৩',
+    'যে পাত্রে ভাত নাই, তার ঢাকনা বাজেই বেশি।',
+    'কাজের বেলায় শূন্য থেকেও যে মানুষ কথায় দশগুণ আওয়াজ তোলে, তাকে এক লাইনে বুঝিয়ে দেওয়ার মোক্ষম কথা।',
+    'orange'
+  ),
+  buildProverbLine(
+    '৫৪',
+    'কাকের কা-কা শুনে কোকিল গান থামায় না।',
+    'অর্থহীন চিৎকার বা সমালোচনার জবাবে মাথা গরম না করে নিজেকে শান্ত ও ওপরে রাখার দারুণ জবাব।',
+    'purple'
+  ),
+  buildProverbLine(
+    '৫৫',
+    'হাতে নাই ঘটি-বাটি, কথায় করে কানামাছি।',
+    'বাস্তবে কোনো সামর্থ্য না রেখেও যারা বড় বড় ফাঁকা বুলি ঝাড়ে, তাদের মুখ থামানোর রসালে খোঁচা।',
+    'orange'
+  ),
+  buildProverbLine(
+    '৫৬',
+    'গাধা চেঁচালেই সিংহ হয় না।',
+    'গলাবাজি বা জোরে কথা বললেই কেউ বড় কিংবা সঠিক হয়ে যায় না—যুক্তি আর যোগ্যতাই আসল পরিচয়।',
+    'red'
+  ),
+  buildProverbLine(
+    '৫৭',
+    'ঘিয়ে ভাজলে শুকনা কাঠও পুরি হয় না।',
+    'যার আসল যোগ্যতা বা বুঝ নেই, সে যতই ভাব ধরুক বা সাজগোজ করুক, কাজের সময় আসল রূপ ঠিক বেরিয়ে পড়ে।',
+    'gray'
+  ),
+  buildProverbLine(
+    '৫৮',
+    'অল্প জলে পুঁটি মাছ বেশি লাফায়।',
+    'কম জ্ঞান বা কম ক্ষমতার মানুষই সাধারণত সবচেয়ে বেশি ভাব দেখায় ও অযথা তর্ক করে।',
+    'blue'
+  ),
+  buildProverbLine(
+    '৫৯',
+    'বোকাদের সাথে তর্ক করলে মানুষ দুজনকেই একই মনে করে।',
+    'নিজে চুপ থেকেও সামনে থাকা অযথা বকবক করা মানুষকে ঠান্ডা মাথায় থামিয়ে দেওয়ার সবচেয়ে বুদ্ধিমান জবাব।',
+    'purple'
+  ),
+  buildProverbLine(
+    '৬০',
+    'কথা কম বল, তোর জিহ্বা তো রেশন দিয়ে কেনা নয়!',
+    'রসিকতার ছলে মুখ বন্ধ করানোর কড়া কথা—যাতে ঝগড়া না বাড়িয়েও বার্তাটি সরাসরি পৌঁছে যায়।',
+    'orange'
+  ),
+  buildProverbLine(
+    '৬১',
+    'পাগলের প্রলাপ আর তোর কথা—দুটোতেই একই সুর।',
+    'যখন কেউ অযথা একই অর্থহীন কথা বারবার ঘ্যানঘ্যান করে, তখন এক কথায় বিরক্তি প্রকাশ করার ধারালো জবাব।',
+    'red'
+  ),
+  buildProverbLine(
+    '৬২',
+    'তোর কথা শুনে কানে তালা লাগল, কাজের কথা থাকলে বল।',
+    'অপ্রয়োজনীয় ভূমিকা ও লম্বা প্যাঁচাল বন্ধ করে সরাসরি আসল কথায় আনার সোজাসাপ্টা জবাব।',
+    'red'
+  ),
+
+  '<hr />',
+
+  '<blockquote>“তানভীর, মীম—এই বাষট্টিটি প্রবাদ ও কড়া বচন শুধু খাতায় লিখে রেখো না। সময় ও মানুষ বুঝে প্রয়োগ করো, দেখবে চলার পথ অনেক সহজ হয়ে যাবে।” — গল্পের শেষ কথা</blockquote>',
+
+  '<h3>এক নজরে গল্পের মূল শিক্ষা (Key Takeaways)</h3>',
+  '<ul>' +
+    '<li><strong>সঠিক সময় ও উদ্যোগ:</strong> কাজ জমিয়ে না রেখে শুরুতেই হাত দেওয়া এবং ছোট ছোট চেষ্টায় বড় সাফল্য গড়া।</li>' +
+    '<li><strong>সতর্কতা ও প্রজ্ঞা:</strong> লোভে বা তাড়াহুড়োয় পা না দিয়ে ভাবনা-চিন্তা ও সৎসঙ্গ বেছে নেওয়া।</li>' +
+    '<li><strong>ধৈর্য ও আত্মশুদ্ধি:</strong> অন্যকে দোষারোপ না করে নিজের আচরণ সুন্দর করা এবং সত্যের ওপর অবিচল থাকা।</li>' +
+    '<li><strong>বাস্তব বুদ্ধি ও সাবধানতা:</strong> মুরুব্বীদের কড়া বচন মনে রেখে চালাকি, অকৃতজ্ঞতা ও অহংকার থেকে দূরে থাকা।</li>' +
+    '<li><strong>কথার সংযম ও জবাব:</strong> অযথা তর্কে না জড়িয়ে সঠিক সময়ে ছোট ও ধারালো একটি বাক্যেই পরিস্থিতি সামলানো।</li>' +
+    '</ul>',
+
+  '<h3>প্রবাদ মেনে চলার ৪টি সহজ নিয়ম</h3>',
+  '<ol class="note-ol-bengali">' +
+    '<li>সকালে দিন শুরু করার আগে দিনের জরুরি একটি কাজ চিহ্নিত করুন।</li>' +
+    '<li>কোনো বড় কথা বলা বা সিদ্ধান্ত নেওয়ার আগে দশ সেকেন্ড চুপ করে ভাবুন।</li>' +
+    '<li>রাগ বা অভাবের সময় ধৈর্য ধরে নিজের নৈতিকতা অটুট রাখুন।</li>' +
+    '<li>রাতে ঘুমানোর আগে নিজেকে প্রশ্ন করুন—আজ কোন প্রবাদটি আমার কাজে এল?</li>' +
+    '</ol>',
+
+  '<h3>আজকের আত্ম-মূল্যায়ন চেকলিস্ট (Interactive Checklist)</h3>',
+  '<div class="note-check-item" data-checked="true"><span class="note-check-box" role="checkbox" aria-checked="true" tabindex="0"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span><span class="note-check-text">৬২টি প্রবাদ ও জবাব মনোযোগ দিয়ে পড়েছি</span></div>',
+  '<div class="note-check-item" data-checked="false"><span class="note-check-box" role="checkbox" aria-checked="false" tabindex="0"></span><span class="note-check-text">এর মধ্যে সবচেয়ে প্রিয় ৩টি প্রবাদ আজই বাস্তবে প্রয়োগ করব</span></div>',
+  '<div class="note-check-item" data-checked="false"><span class="note-check-box" role="checkbox" aria-checked="false" tabindex="0"></span><span class="note-check-text">পরিবার বা বন্ধুর সাথে একটি প্রবাদের গল্প শেয়ার করব</span></div>',
+
+  '<h3>৬২টি প্রবাদের শ্রেণিবিন্যাস সূচি (Proverb Map)</h3>',
+  '<div class="note-table-wrap"><table class="note-table">' +
+    '<thead><tr><th>পর্ব / বিষয়</th><th>প্রবাদ নম্বর</th><th>মূল বার্তা</th></tr></thead>' +
+    '<tbody>' +
+    '<tr><td>সময়, পরিশ্রম ও উদ্যোগ</td><td>১ – ১০</td><td>সঠিক সময়, দলগত শক্তি ও ধারাবাহিক চেষ্টা</td></tr>' +
+    '<tr><td>সতর্কতা, বুদ্ধি ও সঙ্গ</td><td>১১ – ২১</td><td>ভাবনা-চিন্তা, লোভ ত্যাগ ও সৎসঙ্গ</td></tr>' +
+    '<tr><td>ধৈর্য, সততা ও মনন</td><td>২২ – ৩২</td><td>সত্যের জয়, সহনশীলতা ও ইতিবাচক দৃষ্টিভঙ্গি</td></tr>' +
+    '<tr><td>মুরুব্বীদের কড়া ও রসালে বচন</td><td>৩৩ – ৫২</td><td>বাস্তব বুদ্ধি, শাসন, সতর্কতা ও মানুষের স্বভাব চেনা</td></tr>' +
+    '<tr><td>এক কথায় চুপ করানোর জবাব</td><td>৫৩ – ৬২</td><td>ফাঁকা আওয়াজ ও অযথা তর্ক থামানোর ধারালো বাক্য</td></tr>' +
+    '</tbody>' +
+    '</table></div>',
+
+  `<p><span style="font-size: 13px;" data-note-color="gray">সংরক্ষিত মূল গল্প · আপনার নিজের প্রবাদ বা অভিজ্ঞতা নিচে যোগ করে রাখতে পারেন। আরও জানতে ভিজিট করুন: <a href="${APP_CONFIG.officialSpaceUrl}" target="_blank" rel="noopener noreferrer">${APP_CONFIG.appName} Official Space</a>।</span></p>`,
 ].join('');
 
 export function createFeaturedStoryNote(folderId = DEFAULT_MY_NOTES_FOLDER_ID): Note {
   return {
     id: FEATURED_STORY_NOTE_ID,
-    title: 'পুরনো ডায়েরির গল্প · A Timeless Story',
+    title: FEATURED_STORY_TITLE,
     content: FEATURED_STORY_HTML,
     folderId,
     isPinned: false,

@@ -28,6 +28,7 @@ const DISMISSED_BANNER_KEY = 'notes_dismissed_announcement_at';
 export function NotesHomeScreen() {
   const {
     activeNotes,
+    archivedNotes,
     folders,
     navigate,
     getFolderById,
@@ -66,6 +67,54 @@ export function NotesHomeScreen() {
   const folderPressStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const isGuest = account.isGuest !== false;
+  const workspaceAdKey = `notes_home_ad_unlocked_v1:${isGuest ? 'offline' : account.uid || 'offline'}`;
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [adUnlocked, setAdUnlocked] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(workspaceAdKey) === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      setAdUnlocked(localStorage.getItem(workspaceAdKey) === 'true');
+    } catch {
+      setAdUnlocked(false);
+    }
+  }, [workspaceAdKey]);
+
+  const archivedCount = archivedNotes.length;
+  const nonDeletedCount = activeNotes.length + archivedCount;
+
+  useEffect(() => {
+    if (nonDeletedCount >= 8 && !adUnlocked) {
+      setAdUnlocked(true);
+      try {
+        localStorage.setItem(workspaceAdKey, 'true');
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [adUnlocked, nonDeletedCount, workspaceAdKey]);
+
+  const shouldShowHomeAdCard =
+    isOnline && ((adUnlocked && nonDeletedCount >= 6) || archivedCount > 5);
+
   const initials = (account.name || '')
     .split(' ')
     .filter(Boolean)
@@ -706,7 +755,7 @@ export function NotesHomeScreen() {
           </div>
         )}
 
-        {filteredNotes.length >= 8 && (
+        {shouldShowHomeAdCard && (
           <HomeBannerAdCard config={appControlsConfig.homeAdBanner} />
         )}
       </section>

@@ -12,6 +12,7 @@ import {
   Megaphone,
   Menu,
   MessageSquare,
+  Pencil,
   Plus,
   RectangleHorizontal,
   RotateCcw,
@@ -32,6 +33,10 @@ import {
   SOCIAL_PLATFORM_OPTIONS,
 } from '../services/aboutAppService';
 import {
+  detectAdHeightFromCode,
+  getEffectiveHomeAdCards,
+} from '../services/appControlsService';
+import {
   buildSupportReplyMailto,
   replyToSupportMessage,
   subscribeSupportMessages,
@@ -45,6 +50,7 @@ import {
   AboutTeamMember,
   AdNetworkType,
   AnnouncementActionTarget,
+  HomeAdCard,
   SocialPlatformId,
   SupportMessage,
   TextToolId,
@@ -118,22 +124,17 @@ export function AdminPanelScreen() {
   );
   const [annJustSaved, setAnnJustSaved] = useState(false);
 
-  // Home Banner Ad drafts
+  // Home Banner Ad multi-card drafts
   const [adEnabled, setAdEnabled] = useState<boolean>(
     appControlsConfig.homeAdBanner.enabled
   );
-  const [adNetwork, setAdNetwork] = useState<AdNetworkType>(
-    appControlsConfig.homeAdBanner.network
+  const [adCards, setAdCards] = useState<HomeAdCard[]>(() =>
+    getEffectiveHomeAdCards(appControlsConfig.homeAdBanner)
   );
-  const [adEmbedCode, setAdEmbedCode] = useState<string>(
-    appControlsConfig.homeAdBanner.embedCode
-  );
-  const [adUnitId, setAdUnitId] = useState<string>(
-    appControlsConfig.homeAdBanner.adUnitId
-  );
-  const [adHeightPx, setAdHeightPx] = useState<number>(
-    appControlsConfig.homeAdBanner.heightPx
-  );
+  const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [cardNetworkDraft, setCardNetworkDraft] = useState<AdNetworkType>('adsterra');
+  const [cardCodeDraft, setCardCodeDraft] = useState<string>('');
+  const [deleteConfirmCardId, setDeleteConfirmCardId] = useState<string | null>(null);
   const [adJustSaved, setAdJustSaved] = useState(false);
 
   useBackHandler(mobileNavOpen, () => setMobileNavOpen(false));
@@ -155,10 +156,7 @@ export function AdminPanelScreen() {
     setAnnActionLabel(appControlsConfig.announcement.actionLabel);
     setAnnActionTarget(appControlsConfig.announcement.actionTarget);
     setAdEnabled(appControlsConfig.homeAdBanner.enabled);
-    setAdNetwork(appControlsConfig.homeAdBanner.network);
-    setAdEmbedCode(appControlsConfig.homeAdBanner.embedCode);
-    setAdUnitId(appControlsConfig.homeAdBanner.adUnitId);
-    setAdHeightPx(appControlsConfig.homeAdBanner.heightPx);
+    setAdCards(getEffectiveHomeAdCards(appControlsConfig.homeAdBanner));
   }, [appControlsConfig]);
 
   useEffect(() => {
@@ -392,22 +390,84 @@ export function AdminPanelScreen() {
     }
   };
 
-  const handleSaveBannerAd = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const persistAdBannerState = async (nextEnabled: boolean, nextCards: HomeAdCard[]) => {
     setAdJustSaved(false);
+    const primary = nextCards[0];
+    const nowIso = new Date().toISOString();
     const ok = await updateAdminAppControlsConfig({
       homeAdBanner: {
-        enabled: adEnabled,
-        network: adNetwork,
-        embedCode: adEmbedCode.trim(),
-        adUnitId: adUnitId.trim(),
-        heightPx: adHeightPx,
-        updatedAt: new Date().toISOString(),
+        enabled: nextEnabled,
+        network: primary ? primary.network : 'none',
+        embedCode: primary ? primary.embedCode : '',
+        adUnitId: primary ? primary.adUnitId : '',
+        heightPx: primary ? primary.heightPx : 72,
+        updatedAt: nowIso,
+        cards: nextCards,
       },
     });
     if (ok) {
       setAdJustSaved(true);
-      setTimeout(() => setAdJustSaved(false), 4000);
+      setTimeout(() => setAdJustSaved(false), 3500);
+    }
+    return ok;
+  };
+
+  const handleToggleBannerEnabled = async () => {
+    const nextEnabled = !adEnabled;
+    setAdEnabled(nextEnabled);
+    await persistAdBannerState(nextEnabled, adCards);
+  };
+
+  const handleSaveAdCard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = cardCodeDraft.trim();
+    if (!trimmed) return;
+    const nowIso = new Date().toISOString();
+    const isAdMob = cardNetworkDraft === 'admob';
+    const nextCard: HomeAdCard = {
+      id: editingCardId || generateId('adcard'),
+      network: cardNetworkDraft,
+      embedCode: isAdMob ? '' : trimmed,
+      adUnitId: isAdMob ? trimmed : '',
+      heightPx: isAdMob ? 72 : detectAdHeightFromCode(trimmed),
+      updatedAt: nowIso,
+    };
+
+    const nextCards = editingCardId
+      ? adCards.map((c) => (c.id === editingCardId ? nextCard : c))
+      : [...adCards, nextCard];
+
+    const ok = await persistAdBannerState(adEnabled, nextCards);
+    if (ok) {
+      setAdCards(nextCards);
+      setEditingCardId(null);
+      setCardCodeDraft('');
+      setCardNetworkDraft('adsterra');
+    }
+  };
+
+  const handleStartEditAdCard = (card: HomeAdCard) => {
+    setDeleteConfirmCardId(null);
+    setEditingCardId(card.id);
+    setCardNetworkDraft(card.network === 'none' ? 'custom' : card.network);
+    setCardCodeDraft(card.network === 'admob' ? card.adUnitId : card.embedCode);
+  };
+
+  const handleCancelEditAdCard = () => {
+    setEditingCardId(null);
+    setCardCodeDraft('');
+    setCardNetworkDraft('adsterra');
+  };
+
+  const handleDeleteAdCard = async (cardId: string) => {
+    const nextCards = adCards.filter((c) => c.id !== cardId);
+    const ok = await persistAdBannerState(adEnabled, nextCards);
+    if (ok) {
+      setAdCards(nextCards);
+      setDeleteConfirmCardId(null);
+      if (editingCardId === cardId) {
+        handleCancelEditAdCard();
+      }
     }
   };
 
@@ -734,13 +794,14 @@ export function AdminPanelScreen() {
                         {appControlsConfig.homeAdBanner.enabled ? 'Visible' : 'Hidden'}
                       </p>
                       <p className="mt-1 text-xs text-[var(--text-secondary)] truncate">
-                        {appControlsConfig.homeAdBanner.network === 'none'
-                          ? 'Empty Ad Space card'
-                          : appControlsConfig.homeAdBanner.network === 'admob'
-                          ? 'AdMob unit configured'
-                          : appControlsConfig.homeAdBanner.embedCode
-                          ? `${appControlsConfig.homeAdBanner.network.toUpperCase()} embed active`
-                          : `${appControlsConfig.homeAdBanner.network.toUpperCase()} · waiting for code`}
+                        {(() => {
+                          const count = getEffectiveHomeAdCards(
+                            appControlsConfig.homeAdBanner
+                          ).length;
+                          if (count === 0) return 'Empty Ad Space card';
+                          if (count === 1) return '1 ad card active';
+                          return `${count} ad cards · 10s auto-scroll`;
+                        })()}
                       </p>
                     </div>
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-primary)]">
@@ -763,21 +824,24 @@ export function AdminPanelScreen() {
               </div>
             </div>
           ) : activeModule === 'banner-ad' ? (
-            <form onSubmit={handleSaveBannerAd} className="max-w-2xl space-y-5">
+            <div className="max-w-2xl space-y-5">
               <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 flex items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-base font-semibold">Show Banner Ad Card</h2>
+                  <h2 className="text-base font-semibold">Show Banner Ad Cards</h2>
                   <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                    Display the bottom banner ad slot at the end of Home notes.
+                    Display auto-scrolling ad cards at the bottom of Home notes.
                   </p>
                 </div>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={adEnabled}
-                  aria-label="Toggle home banner ad card"
-                  onClick={() => setAdEnabled((prev) => !prev)}
-                  className={`relative h-7 w-12 shrink-0 rounded-full transition-colors cursor-pointer ${
+                  disabled={appControlsSaving}
+                  aria-label="Toggle home banner ad cards"
+                  onClick={() => {
+                    void handleToggleBannerEnabled();
+                  }}
+                  className={`relative h-7 w-12 shrink-0 rounded-full transition-colors cursor-pointer disabled:opacity-60 ${
                     adEnabled ? 'bg-[var(--accent-primary)]' : 'bg-[var(--divider)]'
                   }`}
                 >
@@ -789,56 +853,162 @@ export function AdminPanelScreen() {
                 </button>
               </div>
 
-              <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 space-y-3">
-                <p className="text-sm font-semibold">Ad Configuration</p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <select
-                    value={adNetwork}
-                    onChange={(e) => setAdNetwork(e.target.value as AdNetworkType)}
-                    aria-label="Ad network"
-                    className="w-full min-h-[44px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-                  >
-                    <option value="none">None (Empty Ad Space)</option>
-                    <option value="adsterra">Adsterra</option>
-                    <option value="monetag">Monetag</option>
-                    <option value="admob">Google AdMob</option>
-                    <option value="custom">Custom HTML Banner</option>
-                  </select>
-
-                  <select
-                    value={adHeightPx}
-                    onChange={(e) => setAdHeightPx(Number(e.target.value))}
-                    aria-label="Banner height"
-                    className="w-full min-h-[44px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
-                  >
-                    <option value={60}>Compact (60px)</option>
-                    <option value={72}>Standard (72px)</option>
-                    <option value={90}>Large (90px)</option>
-                    <option value={120}>Tall (120px)</option>
-                  </select>
+              <form
+                onSubmit={handleSaveAdCard}
+                className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold">
+                    {editingCardId ? 'Edit Ad Card' : 'Add Ad Card'}
+                  </p>
+                  {editingCardId && (
+                    <button
+                      type="button"
+                      onClick={handleCancelEditAdCard}
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      Cancel
+                    </button>
+                  )}
                 </div>
 
-                {adNetwork === 'admob' ? (
+                <select
+                  value={cardNetworkDraft}
+                  onChange={(e) => setCardNetworkDraft(e.target.value as AdNetworkType)}
+                  aria-label="Ad network"
+                  className="w-full min-h-[44px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent-primary)]"
+                >
+                  <option value="adsterra">Adsterra</option>
+                  <option value="monetag">Monetag</option>
+                  <option value="admob">Google AdMob</option>
+                  <option value="custom">Custom HTML Banner</option>
+                </select>
+
+                {cardNetworkDraft === 'admob' ? (
                   <input
                     type="text"
                     maxLength={160}
-                    value={adUnitId}
-                    onChange={(e) => setAdUnitId(e.target.value)}
+                    value={cardCodeDraft}
+                    onChange={(e) => setCardCodeDraft(e.target.value)}
                     placeholder="ca-app-pub-xxxxxxxxxxxxxxxx/yyyyyyyyyy"
                     aria-label="AdMob Banner Unit ID"
                     className="w-full min-h-[46px] rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] px-3.5 text-sm font-mono text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)]"
                   />
                 ) : (
                   <textarea
-                    rows={5}
+                    rows={4}
                     maxLength={12000}
-                    value={adEmbedCode}
-                    onChange={(e) => setAdEmbedCode(e.target.value)}
+                    value={cardCodeDraft}
+                    onChange={(e) => setCardCodeDraft(e.target.value)}
                     placeholder="Paste banner HTML / script code here..."
                     aria-label="Banner HTML or script embed code"
                     className="w-full rounded-xl bg-[var(--bg-canvas)] border border-[var(--divider)] p-3.5 text-xs font-mono text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--accent-primary)] resize-y"
                   />
+                )}
+
+                <button
+                  type="submit"
+                  disabled={appControlsSaving || !cardCodeDraft.trim()}
+                  className="flex w-full sm:w-auto sm:min-w-[160px] min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] px-5 text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] disabled:opacity-50 transition-opacity hover:opacity-90 cursor-pointer"
+                >
+                  {appControlsSaving ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Saving...
+                    </>
+                  ) : editingCardId ? (
+                    <>
+                      <CheckCircle2 className="h-4 w-4" />
+                      Update Card
+                    </>
+                  ) : (
+                    <>
+                      <Plus className="h-4 w-4" />
+                      Add Card
+                    </>
+                  )}
+                </button>
+              </form>
+
+              <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold">Saved Cards ({adCards.length})</p>
+                  {adCards.length > 1 && (
+                    <span className="text-xs text-[var(--text-secondary)]">10s auto-scroll</span>
+                  )}
+                </div>
+
+                {adCards.length === 0 ? (
+                  <p className="text-xs text-[var(--text-secondary)]">No ad cards added yet.</p>
+                ) : (
+                  <div className="divide-y divide-[var(--divider)]">
+                    {adCards.map((card, index) => {
+                      const isConfirmingDelete = deleteConfirmCardId === card.id;
+                      const isEditing = editingCardId === card.id;
+                      const rawPreview =
+                        card.network === 'admob' ? card.adUnitId : card.embedCode;
+                      const singleLinePreview = rawPreview.replace(/\s+/g, ' ').trim();
+                      return (
+                        <div
+                          key={card.id}
+                          className={`py-3 flex items-center justify-between gap-3 ${
+                            isEditing ? 'bg-[var(--accent-soft)]/30 -mx-3 px-3 rounded-xl' : ''
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-semibold text-[var(--text-primary)] truncate">
+                              Card {index + 1} · {card.network.toUpperCase()}
+                            </p>
+                            <p className="mt-0.5 text-xs font-mono text-[var(--text-secondary)] truncate">
+                              {singleLinePreview || '—'}
+                            </p>
+                          </div>
+
+                          {isConfirmingDelete ? (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={appControlsSaving}
+                                onClick={() => {
+                                  void handleDeleteAdCard(card.id);
+                                }}
+                                className="min-h-[34px] rounded-lg bg-[#E45B5B] px-3 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60 cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteConfirmCardId(null)}
+                                className="min-h-[34px] rounded-lg bg-[var(--bg-subtle)] px-2.5 text-xs font-medium text-[var(--text-primary)] cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                aria-label={`Edit card ${index + 1}`}
+                                onClick={() => handleStartEditAdCard(card)}
+                                className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)] cursor-pointer"
+                              >
+                                <Pencil className="h-4 w-4" strokeWidth={1.9} />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Delete card ${index + 1}`}
+                                onClick={() => setDeleteConfirmCardId(card.id)}
+                                className="flex h-9 w-9 items-center justify-center rounded-xl text-[#E45B5B] hover:bg-[#E45B5B]/10 cursor-pointer"
+                              >
+                                <Trash2 className="h-4 w-4" strokeWidth={1.9} />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
 
@@ -848,11 +1018,12 @@ export function AdminPanelScreen() {
                   <HomeBannerAdCard
                     config={{
                       enabled: adEnabled,
-                      network: adNetwork,
-                      embedCode: adEmbedCode,
-                      adUnitId,
-                      heightPx: adHeightPx,
+                      network: adCards[0]?.network || 'none',
+                      embedCode: adCards[0]?.embedCode || '',
+                      adUnitId: adCards[0]?.adUnitId || '',
+                      heightPx: adCards[0]?.heightPx || 72,
                       updatedAt: '',
+                      cards: adCards,
                     }}
                   />
                 ) : (
@@ -871,30 +1042,10 @@ export function AdminPanelScreen() {
               {adJustSaved && !appControlsSyncError && (
                 <div className="flex items-center gap-2 rounded-2xl bg-[#2E7D32]/12 border border-[#2E7D32]/30 p-3.5 text-xs font-semibold text-[#2E7D32] dark:text-[#81C995]">
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
-                  Saved — Banner ad settings synced to all users
+                  Saved — Ad cards synced to all users
                 </div>
               )}
-
-              <button
-                type="submit"
-                disabled={appControlsSaving}
-                className="flex w-full sm:w-auto sm:min-w-[200px] min-h-[46px] items-center justify-center gap-2 rounded-xl bg-[var(--text-primary)] dark:bg-[var(--accent-primary)] px-6 text-sm font-semibold text-[var(--bg-card)] dark:text-[#171717] disabled:opacity-60 transition-opacity hover:opacity-90 cursor-pointer"
-              >
-                {appControlsSaving ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Saving...
-                  </>
-                ) : adJustSaved ? (
-                  <>
-                    <CheckCircle2 className="h-4 w-4" />
-                    Saved
-                  </>
-                ) : (
-                  'Save Banner Ad'
-                )}
-              </button>
-            </form>
+            </div>
           ) : activeModule === 'announcement' ? (
             <form onSubmit={handleSaveAnnouncement} className="max-w-2xl space-y-5">
               <div className="rounded-2xl bg-[var(--bg-card)] border border-[var(--divider)] p-5 sm:p-6 flex items-center justify-between gap-4">

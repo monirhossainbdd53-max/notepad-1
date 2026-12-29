@@ -31,6 +31,7 @@ import {
   RotateCcw,
   ScanText,
   Sparkles,
+  SquarePen,
   Strikethrough,
   Table2,
   Trash2,
@@ -55,6 +56,11 @@ import {
   sanitizeNoteThemeHtml,
 } from '../utils/noteHelpers';
 import { TRANSLATE_LANGUAGES, translateText } from '../utils/translateHelper';
+import {
+  ActivePasteFormats,
+  applyActiveFormatsToHtml,
+  formatClipboardForPaste,
+} from '../utils/pasteFormatter';
 import { SketchModal } from './SketchModal';
 
 const NOTE_TEXT_COLORS = [
@@ -116,6 +122,7 @@ interface RichTextEditorProps {
   autoFocusBody?: boolean;
   initialCursorTarget?: EditorCursorTarget | null;
   headerOverlay?: boolean;
+  onPullUpNewNote?: () => void;
 }
 
 interface DragGhostState {
@@ -378,6 +385,7 @@ export function RichTextEditor({
   autoFocusBody = false,
   initialCursorTarget = null,
   headerOverlay = false,
+  onPullUpNewNote,
 }: RichTextEditorProps) {
   const {
     showToast,
@@ -565,8 +573,53 @@ export function RichTextEditor({
     italic: false,
     underline: false,
     strikeThrough: false,
+    highlight: false,
     unorderedList: false,
     orderedList: false,
+  });
+
+  const stickyFormatsRef = useRef({
+    bold: false,
+    italic: false,
+    underline: false,
+    strikeThrough: false,
+    highlight: false,
+    textColor: 'default',
+  });
+  const hasExplicitFontSizeRef = useRef(false);
+
+  const pullStretchRef = useRef<HTMLDivElement>(null);
+  const [pullUpProgress, setPullUpProgress] = useState(0);
+  const [pullUpPhase, setPullUpPhase] = useState<'idle' | 'pulling' | 'ready' | 'triggered'>(
+    'idle'
+  );
+  const pullUpCallbackRef = useRef(onPullUpNewNote);
+  pullUpCallbackRef.current = onPullUpNewNote;
+  const hasContentForPullUpRef = useRef(false);
+  hasContentForPullUpRef.current = Boolean(
+    title.trim() ||
+      content.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim() ||
+      images.length > 0 ||
+      content.includes('<img')
+  );
+  const pullUpStateRef = useRef<{
+    startedAtBottom: boolean;
+    startY: number;
+    progress: number;
+    readyHapticFired: boolean;
+    triggered: boolean;
+    wheelAccum: number;
+    wheelDecayTimer: number | null;
+    wheelTriggerTimer: number | null;
+  }>({
+    startedAtBottom: false,
+    startY: 0,
+    progress: 0,
+    readyHapticFired: false,
+    triggered: false,
+    wheelAccum: 0,
+    wheelDecayTimer: null,
+    wheelTriggerTimer: null,
   });
 
   const [canUndo, setCanUndo] = useState(false);
@@ -925,27 +978,261 @@ export function RichTextEditor({
 
   const updateToolbarState = useCallback(() => {
     try {
-      setActiveFormats({
-        bold: document.queryCommandState('bold'),
-        italic: document.queryCommandState('italic'),
-        underline: document.queryCommandState('underline'),
-        strikeThrough: document.queryCommandState('strikeThrough'),
-        unorderedList: document.queryCommandState('insertUnorderedList'),
-        orderedList: document.queryCommandState('insertOrderedList'),
-      });
       const sel = window.getSelection();
       const editor = editorRef.current;
+      let isHighlighted = false;
+      let nextColor = 'default';
       if (sel && sel.rangeCount > 0 && editor && editor.contains(sel.anchorNode)) {
         const baseEl =
           sel.anchorNode?.nodeType === Node.TEXT_NODE
             ? sel.anchorNode.parentElement
             : (sel.anchorNode as HTMLElement | null);
         const colorEl = baseEl?.closest('[data-note-color]') as HTMLElement | null;
-      setActiveTextColor(colorEl?.getAttribute('data-note-color') || 'default');
+        nextColor = colorEl?.getAttribute('data-note-color') || 'default';
+        const markEl = baseEl?.closest('[data-note-highlight="true"]');
+        isHighlighted = Boolean(markEl);
       }
+      if (!isHighlighted) {
+        const bg = (document.queryCommandValue('hiliteColor') || '')
+          .replace(/\s+/g, '')
+          .toLowerCase();
+        isHighlighted =
+          bg === '#fff1b8' || bg === 'rgb(255,241,184)' || bg === 'rgba(255,241,184,1)';
+      }
+
+      const nextFormats = {
+        bold: document.queryCommandState('bold'),
+        italic: document.queryCommandState('italic'),
+        underline: document.queryCommandState('underline'),
+        strikeThrough: document.queryCommandState('strikeThrough'),
+        highlight: isHighlighted,
+        unorderedList: document.queryCommandState('insertUnorderedList'),
+        orderedList: document.queryCommandState('insertOrderedList'),
+      };
+      setActiveFormats(nextFormats);
+      setActiveTextColor(nextColor);
+      stickyFormatsRef.current = {
+        bold: nextFormats.bold,
+        italic: nextFormats.italic,
+        underline: nextFormats.underline,
+        strikeThrough: nextFormats.strikeThrough,
+        highlight: nextFormats.highlight,
+        textColor: nextColor,
+      };
     } catch {
       // Ignore selection errors
     }
+  }, []);
+
+  // ChatGPT-style deep pull-up gesture from bottom: elastic stretch + ring fill -> solid circle on 100% -> open on release
+  useEffect(() => {
+    const scroller = scrollContainerRef.current;
+    if (!scroller) return;
+    const state = pullUpStateRef.current;
+    const DEAD_ZONE = 18;
+    const PULL_THRESHOLD = 210;
+    const WHEEL_THRESHOLD = 460;
+
+    const clearWheelTimers = () => {
+      if (state.wheelDecayTimer !== null) {
+        window.clearTimeout(state.wheelDecayTimer);
+        state.wheelDecayTimer = null;
+      }
+      if (state.wheelTriggerTimer !== null) {
+        window.clearTimeout(state.wheelTriggerTimer);
+        state.wheelTriggerTimer = null;
+      }
+    };
+
+    const setStretchTransform = (offsetPx: number, animate: boolean) => {
+      const el = pullStretchRef.current;
+      if (!el) return;
+      el.style.transition = animate
+        ? 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)'
+        : 'none';
+      el.style.transform = offsetPx > 0 ? `translate3d(0, -${offsetPx.toFixed(1)}px, 0)` : '';
+    };
+
+    const resetVisual = (animate = true) => {
+      clearWheelTimers();
+      state.progress = 0;
+      state.wheelAccum = 0;
+      state.readyHapticFired = false;
+      setStretchTransform(0, animate);
+      setPullUpProgress(0);
+      setPullUpPhase('idle');
+    };
+
+    const fireNewNote = () => {
+      if (state.triggered || !pullUpCallbackRef.current) return;
+      clearWheelTimers();
+      state.triggered = true;
+      state.progress = 1;
+      setPullUpProgress(1);
+      setPullUpPhase('triggered');
+      const cb = pullUpCallbackRef.current;
+      cb();
+      window.setTimeout(() => {
+        state.triggered = false;
+        resetVisual(false);
+      }, 180);
+    };
+
+    const isNearBottom = () =>
+      scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 12;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1 || !pullUpCallbackRef.current || state.triggered) return;
+      clearWheelTimers();
+      state.startY = e.touches[0].clientY;
+      state.startedAtBottom = isNearBottom();
+      state.readyHapticFired = false;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (
+        e.touches.length !== 1 ||
+        !pullUpCallbackRef.current ||
+        !hasContentForPullUpRef.current ||
+        state.triggered ||
+        dragSessionRef.current?.active ||
+        rowDragSessionRef.current?.active ||
+        rowResizeSessionRef.current?.active ||
+        colDragSessionRef.current?.active ||
+        colResizeSessionRef.current?.active ||
+        isSlidingRef.current
+      ) {
+        return;
+      }
+      const currentY = e.touches[0].clientY;
+      if (!state.startedAtBottom) {
+        if (isNearBottom()) {
+          state.startedAtBottom = true;
+          state.startY = currentY;
+        }
+        return;
+      }
+
+      const deltaUp = state.startY - currentY;
+      if (deltaUp <= DEAD_ZONE) {
+        if (state.progress > 0) {
+          resetVisual(true);
+        }
+        return;
+      }
+
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+
+      const rawPull = deltaUp - DEAD_ZONE;
+      const nextProgress = Math.min(1, rawPull / PULL_THRESHOLD);
+      const stretchPx =
+        rawPull <= PULL_THRESHOLD
+          ? rawPull * 0.62
+          : PULL_THRESHOLD * 0.62 + (rawPull - PULL_THRESHOLD) * 0.2;
+
+      state.progress = nextProgress;
+      setStretchTransform(stretchPx, false);
+      setPullUpProgress(nextProgress);
+
+      if (nextProgress >= 1) {
+        setPullUpPhase('ready');
+        if (!state.readyHapticFired) {
+          state.readyHapticFired = true;
+          try {
+            navigator.vibrate?.(16);
+          } catch {
+            // Ignore unsupported vibration API
+          }
+        }
+      } else {
+        if (state.readyHapticFired) {
+          state.readyHapticFired = false;
+        }
+        setPullUpPhase('pulling');
+      }
+    };
+
+    const onTouchEnd = () => {
+      state.startedAtBottom = false;
+      if (state.triggered) return;
+      if (state.progress >= 1) {
+        fireNewNote();
+      } else if (state.progress > 0) {
+        resetVisual(true);
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (
+        !pullUpCallbackRef.current ||
+        !hasContentForPullUpRef.current ||
+        state.triggered ||
+        e.deltaY <= 0
+      ) {
+        return;
+      }
+      if (!isNearBottom()) {
+        state.wheelAccum = 0;
+        return;
+      }
+      state.wheelAccum = Math.min(WHEEL_THRESHOLD + 60, state.wheelAccum + e.deltaY);
+      const nextProgress = Math.min(1, state.wheelAccum / WHEEL_THRESHOLD);
+      const stretchPx = Math.min(150, nextProgress * 125);
+      state.progress = nextProgress;
+      setStretchTransform(stretchPx, false);
+      setPullUpProgress(nextProgress);
+
+      if (state.wheelDecayTimer !== null) {
+        window.clearTimeout(state.wheelDecayTimer);
+        state.wheelDecayTimer = null;
+      }
+
+      if (nextProgress >= 1) {
+        setPullUpPhase('ready');
+        if (!state.readyHapticFired) {
+          state.readyHapticFired = true;
+          try {
+            navigator.vibrate?.(14);
+          } catch {
+            // Ignore unsupported vibration API
+          }
+        }
+        if (state.wheelTriggerTimer === null) {
+          state.wheelTriggerTimer = window.setTimeout(() => {
+            state.wheelTriggerTimer = null;
+            if (!state.triggered && state.progress >= 1) {
+              fireNewNote();
+            }
+          }, 220);
+        }
+        return;
+      }
+
+      setPullUpPhase('pulling');
+      state.wheelDecayTimer = window.setTimeout(() => {
+        state.wheelDecayTimer = null;
+        if (!state.triggered) {
+          resetVisual(true);
+        }
+      }, 360);
+    };
+
+    scroller.addEventListener('touchstart', onTouchStart, { passive: true });
+    scroller.addEventListener('touchmove', onTouchMove, { passive: false });
+    scroller.addEventListener('touchend', onTouchEnd);
+    scroller.addEventListener('touchcancel', onTouchEnd);
+    scroller.addEventListener('wheel', onWheel, { passive: true });
+
+    return () => {
+      clearWheelTimers();
+      scroller.removeEventListener('touchstart', onTouchStart);
+      scroller.removeEventListener('touchmove', onTouchMove);
+      scroller.removeEventListener('touchend', onTouchEnd);
+      scroller.removeEventListener('touchcancel', onTouchEnd);
+      scroller.removeEventListener('wheel', onWheel);
+    };
   }, []);
 
   useEffect(() => {
@@ -2225,20 +2512,82 @@ export function RichTextEditor({
     if (!editorRef.current) return;
     editorRef.current.focus();
     document.execCommand(command, false, value);
+    if (
+      command === 'bold' ||
+      command === 'italic' ||
+      command === 'underline' ||
+      command === 'strikeThrough'
+    ) {
+      const nextVal = document.queryCommandState(command);
+      stickyFormatsRef.current = {
+        ...stickyFormatsRef.current,
+        [command]: nextVal,
+      };
+      setActiveFormats((prev) => ({ ...prev, [command]: nextVal }));
+    }
     emitChange();
   };
 
   const handleToggleHighlight = () => {
-    if (!editorRef.current) return;
-    editorRef.current.focus();
+    const editor = editorRef.current;
+    if (!editor) return;
+    editor.focus();
+    const sel = window.getSelection();
     const currentBg = (document.queryCommandValue('hiliteColor') || '')
       .replace(/\s+/g, '')
       .toLowerCase();
     const isHighlighted =
+      activeFormats.highlight ||
+      stickyFormatsRef.current.highlight ||
       currentBg === '#fff1b8' ||
       currentBg === 'rgb(255,241,184)' ||
       currentBg === 'rgba(255,241,184,1)';
-    document.execCommand('hiliteColor', false, isHighlighted ? 'transparent' : '#FFF1B8');
+    const nextHighlight = !isHighlighted;
+
+    if (sel && sel.rangeCount > 0 && sel.getRangeAt(0).collapsed && editor.contains(sel.anchorNode)) {
+      const range = sel.getRangeAt(0);
+      if (nextHighlight) {
+        const mark = document.createElement('mark');
+        mark.setAttribute('data-note-highlight', 'true');
+        mark.style.backgroundColor = '#FFF1B8';
+        mark.style.color = '#202124';
+        const zwsp = document.createTextNode('\u200B');
+        mark.appendChild(zwsp);
+        range.insertNode(mark);
+        const nextRange = document.createRange();
+        nextRange.setStart(zwsp, 1);
+        nextRange.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(nextRange);
+        savedRangeRef.current = nextRange.cloneRange();
+      } else {
+        const baseEl =
+          sel.anchorNode?.nodeType === Node.TEXT_NODE
+            ? sel.anchorNode.parentElement
+            : (sel.anchorNode as HTMLElement | null);
+        const markEl = baseEl?.closest('mark[data-note-highlight="true"]') as HTMLElement | null;
+        if (markEl && editor.contains(markEl) && markEl.parentNode) {
+          const zwsp = document.createTextNode('\u200B');
+          markEl.parentNode.insertBefore(zwsp, markEl.nextSibling);
+          const nextRange = document.createRange();
+          nextRange.setStart(zwsp, 1);
+          nextRange.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(nextRange);
+          savedRangeRef.current = nextRange.cloneRange();
+        } else {
+          document.execCommand('hiliteColor', false, 'transparent');
+        }
+      }
+    } else {
+      document.execCommand('hiliteColor', false, isHighlighted ? 'transparent' : '#FFF1B8');
+    }
+
+    stickyFormatsRef.current = {
+      ...stickyFormatsRef.current,
+      highlight: nextHighlight,
+    };
+    setActiveFormats((prev) => ({ ...prev, highlight: nextHighlight }));
     emitChange();
   };
 
@@ -2470,6 +2819,10 @@ export function RichTextEditor({
     }
 
     setActiveTextColor(colorId);
+    stickyFormatsRef.current = {
+      ...stickyFormatsRef.current,
+      textColor: colorId,
+    };
     emitChange();
   };
 
@@ -3325,6 +3678,7 @@ export function RichTextEditor({
 
     const clamped = Math.max(MIN_TEXT_SIZE, Math.min(MAX_TEXT_SIZE, Math.round(nextSize)));
     setActiveFontSize(clamped);
+    hasExplicitFontSizeRef.current = true;
 
     const targets = editor.querySelectorAll<HTMLElement>(`[data-size-group="${groupId}"]`);
     targets.forEach((el) => {
@@ -3521,12 +3875,98 @@ export function RichTextEditor({
       return;
     }
 
-    const pastedHtml = e.clipboardData?.getData('text/html');
-    if (pastedHtml) {
+    const pastedHtml = e.clipboardData?.getData('text/html') || '';
+    const pastedText = e.clipboardData?.getData('text/plain') || '';
+
+    if (pastedHtml || pastedText) {
       e.preventDefault();
-      const cleanedHtml = sanitizeNoteThemeHtml(pastedHtml);
-      document.execCommand('insertHTML', false, cleanedHtml);
-      emitChange();
+
+      // Snapshot whichever text tools are currently active so pasted text inherits them
+      let qBold = false;
+      let qItalic = false;
+      let qUnderline = false;
+      let qStrike = false;
+      try {
+        qBold = document.queryCommandState('bold');
+        qItalic = document.queryCommandState('italic');
+        qUnderline = document.queryCommandState('underline');
+        qStrike = document.queryCommandState('strikeThrough');
+      } catch {
+        // Ignore queryCommandState errors
+      }
+
+      let caretHasExplicitFontSize = false;
+      const selForSize = window.getSelection();
+      if (selForSize && selForSize.rangeCount > 0 && editorRef.current?.contains(selForSize.anchorNode)) {
+        let cur: Node | null = selForSize.anchorNode;
+        while (cur && cur !== editorRef.current) {
+          if (cur.nodeType === Node.ELEMENT_NODE && (cur as HTMLElement).style?.fontSize) {
+            caretHasExplicitFontSize = true;
+            break;
+          }
+          cur = cur.parentNode;
+        }
+      }
+
+      const activeToApply: ActivePasteFormats = {
+        bold: qBold || activeFormats.bold || stickyFormatsRef.current.bold,
+        italic: qItalic || activeFormats.italic || stickyFormatsRef.current.italic,
+        underline: qUnderline || activeFormats.underline || stickyFormatsRef.current.underline,
+        strikeThrough:
+          qStrike || activeFormats.strikeThrough || stickyFormatsRef.current.strikeThrough,
+        highlight: activeFormats.highlight || stickyFormatsRef.current.highlight,
+        textColor:
+          activeTextColor !== 'default'
+            ? activeTextColor
+            : stickyFormatsRef.current.textColor !== 'default'
+            ? stickyFormatsRef.current.textColor
+            : null,
+        fontSize:
+          hasExplicitFontSizeRef.current && (sizeSliderOpen || caretHasExplicitFontSize)
+            ? activeFontSize
+            : null,
+      };
+
+      const rawFormatted = formatClipboardForPaste(pastedHtml, pastedText);
+      const formattedHtml = applyActiveFormatsToHtml(rawFormatted, activeToApply);
+
+      if (formattedHtml) {
+        const inserted = document.execCommand('insertHTML', false, formattedHtml);
+        if (!inserted && editorRef.current) {
+          const sel = window.getSelection();
+          if (sel && sel.rangeCount > 0) {
+            const range = sel.getRangeAt(0);
+            range.deleteContents();
+            const frag = range.createContextualFragment(formattedHtml);
+            const lastNode = frag.lastChild;
+            range.insertNode(frag);
+            if (lastNode) {
+              range.setStartAfter(lastNode);
+              range.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(range);
+            }
+          }
+        }
+        // Keep active inline formatting toggled ON so continuing to type after paste keeps formatting
+        try {
+          if (activeToApply.bold && !document.queryCommandState('bold')) {
+            document.execCommand('bold', false);
+          }
+          if (activeToApply.italic && !document.queryCommandState('italic')) {
+            document.execCommand('italic', false);
+          }
+          if (activeToApply.underline && !document.queryCommandState('underline')) {
+            document.execCommand('underline', false);
+          }
+          if (activeToApply.strikeThrough && !document.queryCommandState('strikeThrough')) {
+            document.execCommand('strikeThrough', false);
+          }
+        } catch {
+          // Ignore browser command errors
+        }
+        emitChange();
+      }
       return;
     }
 
@@ -3775,7 +4215,7 @@ export function RichTextEditor({
     aiEnhanceOpen;
 
   return (
-    <div className="flex flex-col flex-1 min-h-0">
+    <div className="relative flex flex-col flex-1 min-h-0">
       <input
         ref={fileInputRef}
         type="file"
@@ -3828,6 +4268,7 @@ export function RichTextEditor({
           headerOverlay ? 'pt-[calc(57px+0.5rem)]' : 'pt-2'
         }`}
       >
+        <div ref={pullStretchRef} style={{ willChange: 'transform' }}>
         <input
           ref={titleInputRef}
           type="text"
@@ -4345,7 +4786,65 @@ export function RichTextEditor({
             ))}
           </div>
         )}
+        </div>
       </div>
+
+      {/* ChatGPT-style Pull-up Ring -> Solid Compose Circle Overlay */}
+      {onPullUpNewNote && pullUpProgress > 0.01 && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-x-0 z-20 flex flex-col items-center justify-center ${
+            isToolbarVisible
+              ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))]'
+              : 'bottom-[calc(2.5rem+env(safe-area-inset-bottom))]'
+          }`}
+          style={{
+            opacity: Math.min(1, pullUpProgress * 1.9),
+            transform: `translateY(${Math.round((1 - pullUpProgress) * 18)}px)`,
+          }}
+        >
+          <div
+            className={`relative flex h-11 w-11 items-center justify-center rounded-full transition-transform duration-150 ${
+              pullUpPhase === 'ready' || pullUpPhase === 'triggered'
+                ? 'bg-[var(--accent-primary)] scale-105 shadow-[0_6px_20px_-4px_rgba(0,0,0,0.22)]'
+                : 'scale-100'
+            }`}
+          >
+            {pullUpPhase === 'ready' || pullUpPhase === 'triggered' ? (
+              <SquarePen
+                className="h-5 w-5 text-white dark:text-[#171717]"
+                strokeWidth={2.2}
+              />
+            ) : (
+              <svg className="h-11 w-11 -rotate-90" viewBox="0 0 44 44">
+                <circle
+                  cx="22"
+                  cy="22"
+                  r="18"
+                  fill="none"
+                  stroke="var(--accent-primary)"
+                  strokeOpacity="0.22"
+                  strokeWidth="3.2"
+                />
+                <circle
+                  cx="22"
+                  cy="22"
+                  r="18"
+                  fill="none"
+                  stroke="var(--accent-primary)"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  strokeDasharray={113.1}
+                  strokeDashoffset={113.1 * (1 - pullUpProgress)}
+                />
+              </svg>
+            )}
+          </div>
+          <span className="mt-2 text-[13px] font-medium text-[var(--text-secondary)]">
+            New note
+          </span>
+        </div>
+      )}
 
       {/* Keyboard-Docked Formatting & Image Toolbar (shown only while writing/editing) */}
       {isToolbarVisible && (
@@ -4947,7 +5446,7 @@ export function RichTextEditor({
                       }}
                       aria-label="Highlight text"
                       title="Highlight"
-                      className={toolbarBtnClass(false)}
+                      className={toolbarBtnClass(activeFormats.highlight)}
                     >
                       <Highlighter className="h-4 w-4" strokeWidth={2} />
                     </button>

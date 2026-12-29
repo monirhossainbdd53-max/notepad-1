@@ -69,9 +69,12 @@ export interface Folder {
   createdAt: string;
 }
 
+export type CvTemplateId = 'classic' | 'modern' | 'minimal';
+
 export interface CvEducationEntry {
   id: string;
   qualification: string;
+  groupOrMajor?: string;
   institution: string;
   board: string;
   year: string;
@@ -87,31 +90,76 @@ export interface CvExperienceEntry {
   achievements: string;
 }
 
+export interface CvTrainingEntry {
+  id: string;
+  courseName: string;
+  institution: string;
+  duration: string;
+  year: string;
+}
+
+export type CvLanguageProficiency = 'High' | 'Medium' | 'Low';
+
+export interface CvLanguageEntry {
+  id: string;
+  language: string;
+  reading: CvLanguageProficiency;
+  writing: CvLanguageProficiency;
+  speaking: CvLanguageProficiency;
+}
+
+export interface CvReferenceEntry {
+  id: string;
+  name: string;
+  designation: string;
+  organization: string;
+  relation: string;
+  phone: string;
+  email: string;
+}
+
 export type CvEnglishLevel = 'Basic' | 'Intermediate' | 'Fluent';
 
 export interface CvData {
+  template: CvTemplateId;
   fullName: string;
+  targetPosition: string;
+  photoDataUrl: string;
   phone: string;
   email: string;
   address: string;
+  presentAddress: string;
+  permanentAddress: string;
+  sameAsPresentAddress: boolean;
   portfolioLink: string;
   careerObjective: string;
   fathersName: string;
   mothersName: string;
   dateOfBirth: string;
   nationality: string;
+  religion: string;
+  bloodGroup: string;
+  nidNumber: string;
+  homeDistrict: string;
   gender: string;
   maritalStatus: string;
   educations: CvEducationEntry[];
   skills: string[];
+  customSkills: string[];
   isFresher: boolean;
   experiences: CvExperienceEntry[];
+  trainings: CvTrainingEntry[];
   projects: string[];
   certificates: string;
   englishLevel: CvEnglishLevel;
   otherLanguage: string;
+  languages: CvLanguageEntry[];
   interests: string[];
+  referencesAvailableOnRequest: boolean;
+  references: CvReferenceEntry[];
   signatureText: string;
+  signatureImageDataUrl: string;
+  declarationText: string;
   declarationDate: string;
 }
 
@@ -226,6 +274,15 @@ export interface AnnouncementBannerConfig {
 
 export type AdNetworkType = 'none' | 'adsterra' | 'monetag' | 'admob' | 'custom';
 
+export interface HomeAdCard {
+  id: string;
+  network: AdNetworkType;
+  embedCode: string;
+  adUnitId: string;
+  heightPx: number;
+  updatedAt: string;
+}
+
 export interface HomeAdBannerConfig {
   enabled: boolean;
   network: AdNetworkType;
@@ -233,6 +290,7 @@ export interface HomeAdBannerConfig {
   adUnitId: string;
   heightPx: number;
   updatedAt: string;
+  cards?: HomeAdCard[];
 }
 
 export interface AppControlsConfig {
